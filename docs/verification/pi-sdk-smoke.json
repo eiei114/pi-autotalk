@@ -2,10 +2,10 @@
   "schema_version": 1,
   "verification_contract": "pi-sdk-behavior-v2",
   "sdk_versions": {
-    "@earendil-works/pi-agent-core": "1.5.2",
-    "@earendil-works/pi-ai": "1.5.2",
-    "@earendil-works/pi-coding-agent": "1.5.2",
-    "@earendil-works/pi-tui": "1.5.2"
+    "@earendil-works/pi-agent-core": "1.6.0",
+    "@earendil-works/pi-ai": "1.6.0",
+    "@earendil-works/pi-coding-agent": "1.6.0",
+    "@earendil-works/pi-tui": "1.6.0"
   },
   "platform": "win32",
   "model_inference": "none; actual Pi RPC host handles AutoTalk commands using isolated settings",
@@ -17,12 +17,12 @@
       "command": "npm run smoke:pi",
       "exit_code": 0,
       "passed": true,
-      "evidence": "{\"type\":\"extension_ui_request\",\"id\":\"75f353c2-b8bf-468e-8a5f-50fbb1e5d8b7\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"a196c894-adae-4b02-92c5-bc38305433a9\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 10s followUp\\u001b[22;39m\"}\n{\"id\":\"load-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"b5ec6c40-9ea7-4295-bb05-7dd7d855fdc4\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"load-off\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n",
+      "evidence": "Warning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md\n{\"type\":\"extension_ui_request\",\"id\":\"c6000d18-589b-43cb-84a8-88dad0f52e8f\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"90951960-71e0-4813-aae4-e610ad8a74e0\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 10s followUp\\u001b[22;39m\"}\n{\"id\":\"load-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"307f328c-64e2-4c58-8562-24b3f0f2c29a\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"load-off\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n",
       "assertions": [
         {
           "id": "extension_registered",
           "expected": "Actual Pi handles /autotalk:on and emits AutoTalk's enabled status",
-          "observed": "{\"response\":{\"id\":\"load-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}},\"status\":{\"type\":\"extension_ui_request\",\"id\":\"a196c894-adae-4b02-92c5-bc38305433a9\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 10s followUp\\u001b[22;39m\"}}",
+          "observed": "{\"response\":{\"id\":\"load-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}},\"status\":{\"type\":\"extension_ui_request\",\"id\":\"90951960-71e0-4813-aae4-e610ad8a74e0\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 10s followUp\\u001b[22;39m\"}}",
           "passed": true
         }
       ]
@@ -32,12 +32,12 @@
       "command": "npm run smoke:pi",
       "exit_code": 0,
       "passed": true,
-      "evidence": "{\"type\":\"extension_ui_request\",\"id\":\"d53b11f7-aa01-43de-91eb-fe68a0df703e\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"2eb46a39-59ce-4989-8a6f-55d4d0699bf5\",\"method\":\"input\",\"title\":\"AutoTalk interval seconds (5-120):\",\"placeholder\":\"10\"}\n{\"type\":\"extension_ui_request\",\"id\":\"d6e64028-6a7b-400f-9e35-97600449c3b6\",\"method\":\"select\",\"title\":\"AutoTalk delivery mode:\",\"options\":[\"followUp\",\"steer\"]}\n{\"type\":\"extension_ui_request\",\"id\":\"c1f58d09-5b6a-43ed-9276-d68cf99ca967\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"feature-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"ebec75fd-4126-4ebe-9d38-2d001dbfb877\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"}\n{\"id\":\"feature-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"5e4c92d4-ed20-4497-9c01-74a70890ca5e\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"feature-off\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n",
+      "evidence": "Warning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md\n{\"type\":\"extension_ui_request\",\"id\":\"40178aad-a413-4e5b-8914-aa30d0b9fcca\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"037aa1b6-08b1-48a0-aabf-d27a6d0e299d\",\"method\":\"input\",\"title\":\"AutoTalk interval seconds (5-120):\",\"placeholder\":\"10\"}\n{\"type\":\"extension_ui_request\",\"id\":\"3a38022a-aee2-46fe-94ba-890a7d8ef7a2\",\"method\":\"select\",\"title\":\"AutoTalk delivery mode:\",\"options\":[\"followUp\",\"steer\"]}\n{\"type\":\"extension_ui_request\",\"id\":\"95554041-2824-4768-85b9-61fbafc534e2\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"feature-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"bb7022dc-7138-4a99-8468-9f5973af0988\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"}\n{\"id\":\"feature-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"ff958f5f-4372-459f-bbb6-145d5816e595\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"feature-off\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n",
       "assertions": [
         {
           "id": "feature_response",
           "expected": "Settings entered through Pi RPC persist and the enabled command reports the configured interval and mode",
-          "observed": "{\"response\":{\"id\":\"feature-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}},\"status\":{\"type\":\"extension_ui_request\",\"id\":\"ebec75fd-4126-4ebe-9d38-2d001dbfb877\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"},\"persistedSettings\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"}}",
+          "observed": "{\"response\":{\"id\":\"feature-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}},\"status\":{\"type\":\"extension_ui_request\",\"id\":\"bb7022dc-7138-4a99-8468-9f5973af0988\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"},\"persistedSettings\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"}}",
           "passed": true
         }
       ]
@@ -47,12 +47,12 @@
       "command": "npm run smoke:pi",
       "exit_code": 0,
       "passed": true,
-      "evidence": "{\"type\":\"extension_ui_request\",\"id\":\"096f3b0c-fefb-4ac5-91da-f35f38d7d2b4\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"67e58348-162f-4923-99c7-4b239f3cd420\",\"method\":\"input\",\"title\":\"AutoTalk interval seconds (5-120):\",\"placeholder\":\"15\"}\n{\"type\":\"extension_ui_request\",\"id\":\"5bf57b40-1c7b-49eb-af3d-41e40694fce5\",\"method\":\"notify\",\"message\":\"Interval must be an integer from 5 to 120 seconds.\",\"notifyType\":\"warning\"}\n{\"id\":\"error-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n\n--- second Pi host ---\n{\"type\":\"extension_ui_request\",\"id\":\"00b39b44-d056-42bb-8a63-13e436b610b5\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"response\",\"command\":\"parse\",\"success\":false,\"error\":\"Failed to parse command: Unexpected token 'o', \\\"not-json\\\" is not valid JSON\"}\n",
+      "evidence": "Warning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md\n{\"type\":\"extension_ui_request\",\"id\":\"af57b125-7b22-4ca9-aa35-cfb5677a84ea\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"15d5c365-12c4-4068-b1cb-44692f1869c4\",\"method\":\"input\",\"title\":\"AutoTalk interval seconds (5-120):\",\"placeholder\":\"15\"}\n{\"type\":\"extension_ui_request\",\"id\":\"f7f0d7ec-9b39-4451-b69d-f143cd900ca8\",\"method\":\"notify\",\"message\":\"Interval must be an integer from 5 to 120 seconds.\",\"notifyType\":\"warning\"}\n{\"id\":\"error-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n\n--- second Pi host ---\nWarning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md\n{\"type\":\"extension_ui_request\",\"id\":\"ca166122-5a7c-4f90-ad32-893173edd653\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"response\",\"command\":\"parse\",\"success\":false,\"error\":\"Failed to parse command: Unexpected token 'o', \\\"not-json\\\" is not valid JSON\"}\n",
       "assertions": [
         {
           "id": "handled_error",
           "expected": "An invalid AutoTalk interval is rejected by the extension with a warning and is not persisted, without an unhandled host error",
-          "observed": "{\"response\":{\"id\":\"error-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}},\"warning\":{\"type\":\"extension_ui_request\",\"id\":\"5bf57b40-1c7b-49eb-af3d-41e40694fce5\",\"method\":\"notify\",\"message\":\"Interval must be an integer from 5 to 120 seconds.\",\"notifyType\":\"warning\"},\"invalidInputRequested\":true,\"expectedBefore\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"},\"seedValid\":true,\"persistedBefore\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"},\"persistedAfter\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"},\"unhandledError\":false}",
+          "observed": "{\"response\":{\"id\":\"error-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}},\"warning\":{\"type\":\"extension_ui_request\",\"id\":\"f7f0d7ec-9b39-4451-b69d-f143cd900ca8\",\"method\":\"notify\",\"message\":\"Interval must be an integer from 5 to 120 seconds.\",\"notifyType\":\"warning\"},\"invalidInputRequested\":true,\"expectedBefore\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"},\"seedValid\":true,\"persistedBefore\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"},\"persistedAfter\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"},\"unhandledError\":false}",
           "passed": true
         },
         {
@@ -68,7 +68,7 @@
       "command": "npm run smoke:pi",
       "exit_code": 0,
       "passed": true,
-      "evidence": "{\"type\":\"extension_ui_request\",\"id\":\"56b87035-65a9-48bf-89f3-5963573241d0\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"c89a0af6-8477-47d3-9750-b9444b17064f\",\"method\":\"input\",\"title\":\"AutoTalk interval seconds (5-120):\",\"placeholder\":\"15\"}\n{\"type\":\"extension_ui_request\",\"id\":\"ccd46023-5476-4dd1-8d5f-630f695a5d2f\",\"method\":\"select\",\"title\":\"AutoTalk delivery mode:\",\"options\":[\"followUp\",\"steer\"]}\n{\"type\":\"extension_ui_request\",\"id\":\"57e28660-3358-4a17-b22e-b383333e621c\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"reload-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n\n--- second Pi host ---\n{\"type\":\"extension_ui_request\",\"id\":\"840e3e57-ac5b-4873-bf77-788bd144e2f1\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"2620ba47-c8d1-4b3d-b90d-5e8fa2d4ace7\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"}\n{\"id\":\"reload-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"2bc63351-561e-4ad7-a01b-cf6f38b48ecc\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"reload-off\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n",
+      "evidence": "Warning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md\n{\"type\":\"extension_ui_request\",\"id\":\"7eaf6a2f-ec87-418b-823c-38e7c2dbb71c\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"bc56bae1-4ddd-43dc-8b90-5b2a64e9336f\",\"method\":\"input\",\"title\":\"AutoTalk interval seconds (5-120):\",\"placeholder\":\"15\"}\n{\"type\":\"extension_ui_request\",\"id\":\"ddb35241-de4e-46b5-832b-3b33e41b033c\",\"method\":\"select\",\"title\":\"AutoTalk delivery mode:\",\"options\":[\"followUp\",\"steer\"]}\n{\"type\":\"extension_ui_request\",\"id\":\"bd49cf9d-9229-4051-87d2-b2eb3302243e\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"reload-settings\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n\n--- second Pi host ---\nWarning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\providers.md\n  <repo>\\node_modules\\@earendil-works\\pi-coding-agent\\docs\\models.md\n{\"type\":\"extension_ui_request\",\"id\":\"32d27ced-45e2-4cab-8a6f-17143a9d29c3\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"type\":\"extension_ui_request\",\"id\":\"4e53deca-8b7a-4cf9-80fb-bb7c95fd84df\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"}\n{\"id\":\"reload-on\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n{\"type\":\"extension_ui_request\",\"id\":\"11b86335-abcb-4fc8-8c3d-5901c8b995d0\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\"}\n{\"id\":\"reload-off\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}\n",
       "assertions": [
         {
           "id": "reloaded_extension_registered",
@@ -79,7 +79,7 @@
         {
           "id": "reloaded_feature_response",
           "expected": "The reloaded host emits the feature status using settings persisted by the first host",
-          "observed": "{\"status\":{\"type\":\"extension_ui_request\",\"id\":\"2620ba47-c8d1-4b3d-b90d-5e8fa2d4ace7\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"},\"persistedSettings\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"}}",
+          "observed": "{\"status\":{\"type\":\"extension_ui_request\",\"id\":\"4e53deca-8b7a-4cf9-80fb-bb7c95fd84df\",\"method\":\"setStatus\",\"statusKey\":\"autotalk\",\"statusText\":\"\\u001b[38;5;5mAutoTalk\\u001b[39m\\u001b[39m\\u001b[2m on 15s steer\\u001b[22;39m\"},\"persistedSettings\":{\"intervalSec\":15,\"deliveryMode\":\"steer\"}}",
           "passed": true
         },
         {
@@ -95,12 +95,12 @@
       "command": "npm run smoke:pi",
       "exit_code": 0,
       "passed": true,
-      "evidence": "1.5.2\n",
+      "evidence": "1.6.0\n",
       "assertions": [
         {
           "id": "native_shell_boundary",
           "expected": "Native host shell launches the locally pinned Pi CLI and returns its exact SDK version",
-          "observed": "{\"exit_code\":0,\"output\":\"1.5.2\",\"expectedVersion\":\"1.5.2\"}",
+          "observed": "{\"exit_code\":0,\"output\":\"1.6.0\",\"expectedVersion\":\"1.6.0\"}",
           "passed": true
         }
       ]
