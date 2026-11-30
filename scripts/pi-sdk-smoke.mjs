@@ -155,6 +155,18 @@ function runPiRpc({ promptIds = [], malformed = false, inputValues = {} }) {
   });
 }
 
+/**
+ * Curated evidence is committed to the repository, so local absolute paths stay out of it.
+ * Pi 1.6.0 writes startup diagnostics to stderr in RPC mode, which include the host's
+ * documentation paths; the same record still has to be readable on another machine.
+ */
+function portableEvidence(output) {
+  return output
+    .replaceAll(root, "<repo>")
+    .replaceAll(agentDir, "<isolated-agent-dir>")
+    .slice(-6000) || "No output captured";
+}
+
 /** Runs the native host shell once to prove the pinned Pi CLI version is reachable. */
 function runNativeShell() {
   let result;
@@ -179,7 +191,7 @@ function runNativeShell() {
   return {
     name: "host_shell", command: "npm run smoke:pi", exit_code,
     passed: exit_code === 0 && !result.error && assertions.every((item) => item.passed),
-    evidence: fullOutput.slice(-6000) || String(result.error?.message ?? "No output captured"), assertions,
+    evidence: portableEvidence(fullOutput) || String(result.error?.message ?? "No output captured"), assertions,
     hasUnhandledError: UNHANDLED_ERROR_PATTERN.test(fullOutput),
     hasLoadError: EXTENSION_LOAD_ERROR_PATTERN.test(fullOutput),
   };
@@ -199,7 +211,7 @@ function makeRpcCase(name, first, second, extra = {}) {
     name, command: "npm run smoke:pi", exit_code,
     passed: exit_code === 0 && !hasUnhandledError && !hasLoadError
       && sessions.every((item) => item.exitObserved) && assertions.every((item) => item.passed),
-    evidence: fullOutput.slice(-6000) || "No output captured", assertions,
+    evidence: portableEvidence(fullOutput), assertions,
     hasUnhandledError, hasLoadError,
   };
 }
