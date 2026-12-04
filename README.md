@@ -127,6 +127,20 @@ The enabled/disabled state is **never persisted**. Every Pi session starts with 
 pi install npm:pi-autotalk
 ```
 
+To pin a version you have tested, pass it exactly. Pi does not re-check an
+exact pinned version against the registry on start or `/reload`:
+
+```bash
+pi install npm:pi-autotalk@0.1.14
+```
+
+`0.1.14` is the version npm publishes today; `npm view pi-autotalk version`
+prints the current one. Pin a published version, not the version in
+`package.json`: a version merged to `main` is not published by that merge.
+Releasing is a manual maintainer step that dispatches
+`.github/workflows/auto-release.yml` on `main`, so this repository can be ahead
+of npm.
+
 ### From GitHub
 
 ```bash
@@ -176,8 +190,12 @@ Useful commands:
 |---|---|
 | `extensions/index.ts` | Pi extension entrypoint and command/timer wiring. |
 | `lib/autotalk.ts` | Settings validation, persistence, and message formatting helpers. |
-| `tests/` | Node test suite for package metadata, formatting, settings, and registration. |
 | `docs/` | Release and publishing docs. |
+| `README.md`, `LICENSE`, `CHANGELOG.md`, `SECURITY.md` | Package documentation, licence, changelog and security policy. |
+
+`npm run pack:check` (`npm pack --dry-run`) prints the published tarball: these
+paths plus `package.json`. `tests/`, `scripts/` and `.github/` stay in the
+repository and are not published.
 
 ## Development
 
@@ -186,11 +204,16 @@ npm install
 npm run ci
 ```
 
-`npm run ci` runs:
+`npm run ci` runs four steps in this order:
 
-1. `tsc --noEmit`
-2. `node --test tests/*.test.mjs`
-3. `npm pack --dry-run`
+1. `npm run typecheck` — `tsc --noEmit`
+2. `npm test` — `node --test tests/*.test.mjs`
+3. `npm run smoke:pi` — `node scripts/pi-sdk-smoke.mjs`, which spawns the real Pi
+   CLI pinned in `devDependencies`, drives AutoTalk through it and asserts the
+   behaviour; add `--update-curated-report` to refresh the committed
+   `docs/verification/pi-sdk-smoke.json`
+4. `npm run pack:check` — `npm pack --dry-run`, printing the tarball contents the
+   Package contents table above lists
 
 On pull requests, CI also runs `npm run version:check` to validate optional version bumps (semver must increase; `CHANGELOG.md` is required when the version changes). Before opening a PR that bumps `package.json#version`, run:
 
@@ -226,7 +249,7 @@ For vulnerability reporting, see [`SECURITY.md`](SECURITY.md).
 
 This package uses npm Trusted Publishing (OIDC). No `NPM_TOKEN` is required.
 
-On merge to `main` with a `package.json` version bump, `.github/workflows/auto-release.yml` creates the `v*` tag and GitHub release, then dispatches `.github/workflows/publish.yml` to publish to npm.
+Releasing is manual and maintainer-dispatched. `.github/workflows/auto-release.yml` runs on `workflow_dispatch` on `main`: for a `package.json` version that has no `v*` tag yet it creates the tag and GitHub release, then dispatches `.github/workflows/publish.yml` to publish to npm.
 
 Maintainer flow:
 
@@ -235,7 +258,7 @@ npm version patch   # or minor/major — updates package.json, package-lock.json
 git push origin main
 ```
 
-You can also bump `version` in `package.json` in a PR; after merge, auto-release handles tagging and publish.
+You can also bump `version` in `package.json` in a PR; the merge does not publish it — after merge, dispatch the Release (manual) workflow to tag and publish.
 
 After merge, run the [post-release verification checklist](docs/release.md#post-release-verification-checklist) in `docs/release.md` to confirm the GitHub tag/release, Publish Package workflow, and npm `latest` all match the new version. A green auto-release run alone is not proof npm received the package.
 
