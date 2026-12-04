@@ -103,3 +103,81 @@ test("saveSettings writes readable global settings JSON", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+/** Reads the JSON example from README's "Settings persistence" section. */
+function documentedSettingsExample(readme) {
+  const section = readme.split("## Settings persistence")[1] ?? "";
+  const example = section.match(/```json\r?\n([\s\S]*?)```/);
+
+  assert.ok(example, "README Settings persistence must document a JSON settings example");
+  return JSON.parse(example[1]);
+}
+
+test("settings persistence matches the documented path and file shape", async () => {
+  const documentedPath = ["~", ".pi", "agent", "extensions", "autotalk", "settings.json"].join("/");
+  const documentedSuffix = join("agent", "extensions", "autotalk", "settings.json");
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  const documented = documentedSettingsExample(readme);
+
+  assert.ok(
+    readme.includes(documentedPath),
+    `README must document the settings path as ${documentedPath}`,
+  );
+  assert.ok(
+    autotalk.getSettingsPath().endsWith(documentedSuffix),
+    `getSettingsPath() must end with ${documentedSuffix}`,
+  );
+  assert.deepEqual(
+    Object.keys(documented),
+    ["intervalSec", "deliveryMode"],
+    "the documented keys must follow the AutoTalkSettings declaration order",
+  );
+
+  const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
+  const settingsPath = join(dir, "settings.json");
+  const unknownKeyPath = join(dir, "settings-with-unknown-key.json");
+
+  try {
+    await autotalk.saveSettings(autotalk.DEFAULT_SETTINGS, settingsPath);
+    const saved = await readFile(settingsPath, "utf8");
+
+    assert.equal(
+      saved,
+      `${JSON.stringify(documented, null, 2)}\n`,
+      "saved settings must be the documented two-space JSON with exactly one trailing newline",
+    );
+    assert.ok(saved.endsWith("\n"), "saved settings must end with a trailing newline");
+    assert.ok(!saved.endsWith("\n\n"), "saved settings must have exactly one trailing newline");
+    for (const line of saved.slice(0, -1).split("\n").slice(1, -1)) {
+      assert.match(line, /^ {2}"/, "settings fields must be indented with two spaces");
+    }
+    assert.doesNotMatch(saved, /enabled/, "enabled state must never be persisted");
+
+    await writeFile(
+      unknownKeyPath,
+      JSON.stringify({ intervalSec: 20, deliveryMode: "steer", enabled: true }),
+      "utf8",
+    );
+    const withUnknownKey = JSON.parse(await readFile(unknownKeyPath, "utf8"));
+    const normalized = autotalk.normalizeSettings(withUnknownKey);
+
+    assert.deepEqual(normalized, { intervalSec: 20, deliveryMode: "steer" });
+    assert.deepEqual(
+      Object.keys(normalized),
+      ["intervalSec", "deliveryMode"],
+      "normalizeSettings must drop keys the interface does not declare",
+    );
+    assert.deepEqual(await autotalk.loadSettings(unknownKeyPath), {
+      intervalSec: 20,
+      deliveryMode: "steer",
+    });
+
+    await autotalk.saveSettings({ intervalSec: 30, deliveryMode: "steer" }, settingsPath);
+    assert.deepEqual(await autotalk.loadSettings(settingsPath), {
+      intervalSec: 30,
+      deliveryMode: "steer",
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
