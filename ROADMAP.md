@@ -2,43 +2,103 @@
 
 ## Current Status: MVP ✅
 
-pi-autotalk 0.1.3 is a working MVP that has been locally dogfooded. Core functionality is solid and production-ready.
+pi-autotalk 0.1.16 (`package.json`) is a working MVP that has been locally dogfooded.
+Core functionality is solid; it is not a production service, and the package ships as an
+opt-in Pi extension that stays off until `/autotalk:on`.
 
 ## Completed
 
-- [x] Timed editor watching with configurable interval (5–120s)
-- [x] Typing guard (2s idle before send)
-- [x] Slash-command guard (preserves `/` commands)
-- [x] Safe editor clearing (only if unchanged during send)
-- [x] Empty-prompt mode (single "ask one question" continuation)
-- [x] Two busy-agent delivery modes: `followUp` and `steer`
-- [x] Settings persistence (`~/.pi/agent/extensions/autotalk/settings.json`)
-- [x] Enabled state never persisted (starts off every session)
-- [x] Four slash commands: `/autotalk:on`, `:off`, `:mode`, `:settings`
-- [x] CI/CD with TypeScript typecheck, tests, npm pack check
-- [x] npm Trusted Publishing with auto-release on version bump
-- [x] Dependabot configured for weekly updates
-- [x] Dependency audit clean (0 vulnerabilities as of 2026-07-01)
+Every item below is on `main` and names the file or test that proves it.
+
+- [x] Timed editor watching with configurable interval (5–120s) — `extensions/index.ts`,
+  `lib/autotalk.ts` (`MIN_INTERVAL_SEC` / `MAX_INTERVAL_SEC`)
+- [x] Typing guard (2s idle before send) — `lib/autotalk.ts` (`IDLE_BEFORE_SEND_MS`),
+  `extensions/index.ts` (tick gate)
+- [x] Slash-command guard (preserves `/` commands) —
+  `tests/extension-registration.test.mjs` (`a due tick preserves slash commands and still
+  sends ordinary editor text`)
+- [x] Safe editor clearing (only if unchanged during send) —
+  `tests/extension-registration.test.mjs` (`a successful send preserves an editor draft
+  replaced during delivery`)
+- [x] Editor-snapshot reuse on a due tick (no duplicate UI read) —
+  `tests/extension-registration.test.mjs` (`a due send reuses the editor snapshot from the
+  change check`)
+- [x] Empty-prompt mode (single "ask one question" continuation), gated on a new memo per
+  enable cycle — `lib/autotalk.ts` (`formatEmptyPrompt`),
+  `tests/extension-registration.test.mjs` (`empty-editor follow-ups require a new memo in
+  the current enable cycle`)
+- [x] Two busy-agent delivery modes: `followUp` and `steer` —
+  `tests/extension-registration.test.mjs` (`a due send while busy forwards followUp` /
+  `... forwards steer`)
+- [x] Failed timer deliveries retry on a later tick instead of dropping the buffer —
+  `extensions/index.ts`, `tests/extension-registration.test.mjs` (`a failed timer send
+  retries the memo on a later tick` / `... the empty follow-up on a later tick`)
+- [x] A failed settings save leaves the active timer, delivery mode and footer unchanged —
+  `tests/extension-registration.test.mjs` (`a failed settings save preserves the active
+  timer, delivery mode, and footer`)
+- [x] Settings persistence (`~/.pi/agent/extensions/autotalk/settings.json`) — `lib/autotalk.ts`
+  (`getSettingsPath`, `loadSettings`, `saveSettings`)
+- [x] Enabled state never persisted (starts off every session) — `extensions/index.ts`
+- [x] Four slash commands: `/autotalk:on`, `:off`, `:mode`, `:settings` —
+  `extensions/index.ts` (`registerCommand`), `tests/extension-registration.test.mjs`
+  (`extension registers AutoTalk commands`)
+- [x] CI with TypeScript typecheck, unit tests, the Pi SDK smoke and `npm pack --dry-run` —
+  `package.json` (`ci` script), `.github/workflows/ci.yml`
+- [x] Version-bump PR guard: a bumped version must be semver-increasing, carry a matching
+  `CHANGELOG.md` entry, and a major bump needs explicit approval —
+  `scripts/check-version-bump.mjs`, `npm run version:check` in `.github/workflows/ci.yml`
+  (pull_request only)
+- [x] npm Trusted Publishing (GitHub Actions OIDC, no token secret) —
+  `.github/workflows/publish.yml`, documented in `docs/release.md`
+- [x] Release is a deliberate manual step, not a merge side effect: a bumped version merged to
+  `main` is not published until `.github/workflows/auto-release.yml` is dispatched, and a
+  green auto-release run is not proof npm received the package — `docs/release.md`
+  (Model, Post-release verification checklist)
+- [x] Pi SDK smoke runs a real Pi host at the pinned `1.6.0` devDependencies and records its
+  cases in `docs/verification/pi-sdk-smoke.json` — `scripts/pi-sdk-smoke.mjs` (`npm run
+  smoke:pi`), `tests/curated-report.test.mjs` (report matches the `package.json` pins)
+- [x] Dependabot configured for weekly grouped updates — `.github/dependabot.yml`
+- [x] Dependency audit clean for the shipped tree (`npm audit --omit=dev` reports 0
+  vulnerabilities; the package has no runtime dependencies). The dev-only tree still carries
+  transitive advisories through `@earendil-works/pi-coding-agent`; they are not shipped and
+  are resolved by that package's own releases, not here.
 
 ## Short-term (next 1–2 releases)
 
-- [ ] **AutoTalk indicator**: Show "AutoTalk is ON" in a more visible widget (e.g., editor header or footer badge) rather than only the status line.
-- [ ] **Per-session pause**: Add `/autotalk:pause` to temporarily suspend sending without disabling completely (resume with `/autotalk:resume`).
-- [ ] **Send confirmation**: Optionally show a quick confirmation dialog before sending the editor text (opt-in, off by default).
+- [ ] **AutoTalk indicator**: Show "AutoTalk is ON" in a more visible widget (e.g., editor
+  header or footer badge) rather than only the status line. Not implemented — `extensions/index.ts`
+  only calls `ctx.ui.setStatus("autotalk", ...)`; there is no widget call.
+- [ ] **Per-session pause**: Add `/autotalk:pause` to temporarily suspend sending without
+  disabling completely (resume with `/autotalk:resume`). Not implemented — only
+  `/autotalk:on`, `:off`, `:mode` and `:settings` are registered.
+- [ ] **Send confirmation**: Optionally show a quick confirmation dialog before sending the
+  editor text (opt-in, off by default). Not implemented — nothing in `extensions/index.ts`
+  prompts before a send.
 
 ## Medium-term
 
-- [ ] **Multiple thought-memo templates**: Let users choose or customize the AutoTalk prefix message via a settings file or command.
-- [ ] **Word-count threshold**: Only send when the editor exceeds a minimum word count, ignoring trivial fragments.
-- [ ] **Agent-triggered pull**: Allow the agent to request the current editor buffer on demand (e.g., "what are you typing?").
-- [ ] **Message styling**: Support sending structured content (code blocks, lists) rather than plain text only.
+- [ ] **Multiple thought-memo templates**: Let users choose or customize the AutoTalk prefix
+  message via a settings file or command. Not implemented — `lib/autotalk.ts` has a single
+  fixed `AUTOTALK_PREFIX`.
+- [ ] **Word-count threshold**: Only send when the editor exceeds a minimum word count,
+  ignoring trivial fragments. Not implemented — no length gate on a due tick.
+- [ ] **Agent-triggered pull**: Allow the agent to request the current editor buffer on
+  demand (e.g., "what are you typing?"). Not implemented — no extension tool or hook exposes
+  the buffer.
+- [ ] **Message styling**: Support sending structured content (code blocks, lists) rather
+  than plain text only. Not implemented — the editor buffer is sent as plain text.
 
 ## Long-term / Exploratory
 
-- [ ] **Multi-buffer support**: Watch multiple open editor buffers or files.
-- [ ] **Voice-to-text integration**: Transcribe microphone input through a local STT engine and pipe into AutoTalk.
-- [ ] **Session summaries**: Periodically send a compact thought-memo summarizing the recent conversation context.
-- [ ] **Rate-limit-aware backoff**: If the agent is busy for an extended period, reduce send frequency rather than queuing indefinitely.
+- [ ] **Multi-buffer support**: Watch multiple open editor buffers or files. Not implemented —
+  the watcher reads a single `getEditorText()`.
+- [ ] **Voice-to-text integration**: Transcribe microphone input through a local STT engine
+  and pipe into AutoTalk. Not implemented.
+- [ ] **Session summaries**: Periodically send a compact thought-memo summarizing the recent
+  conversation context. Not implemented — the memo is the editor buffer only.
+- [ ] **Rate-limit-aware backoff**: If the agent is busy for an extended period, reduce send
+  frequency rather than queuing indefinitely. Not implemented — a busy agent keeps the
+  configured interval and uses the selected delivery mode.
 
 ## Non-goals
 
@@ -48,4 +108,4 @@ pi-autotalk 0.1.3 is a working MVP that has been locally dogfooded. Core functio
 
 ---
 
-*Last updated: 2026-07-01*
+*Last updated: 2026-12-04*
