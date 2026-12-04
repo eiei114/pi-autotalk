@@ -17,9 +17,10 @@ to this package on npmjs.com.
 
 Two workflows cooperate:
 
-- `.github/workflows/auto-release.yml` — on push to `main` that increases
-  `package.json#version`, creates tag `v<version>`, creates the GitHub Release,
-  then dispatches `publish.yml` at that ref.
+- `.github/workflows/auto-release.yml` — dispatched manually on `main` with
+  `workflow_dispatch`. When `package.json#version` has no `v<version>` tag yet,
+  it creates the tag, creates the GitHub Release, then dispatches `publish.yml`
+  at that ref. A version bump merged to `main` is **not** released by the merge.
 - `.github/workflows/publish.yml` — checks out the ref, runs CI, then publishes
   to npm. It triggers on `push: tags v*` (manual `npm version` + push) **and** on
   `workflow_dispatch` from `auto-release.yml`.
@@ -50,7 +51,9 @@ created — verify it during [recovery](#recovery-github-release-exists-but-npm-
    (e.g. via a PR; the CI `version:check` guard requires a matching CHANGELOG
    entry when the version increases).
 2. Merge to `main`.
-3. `auto-release.yml` detects the version increase, creates tag `v<version>` and
+3. Dispatch `auto-release.yml` on `main` (`gh workflow run auto-release.yml
+   --ref main`). It refuses to tag an unstable version or an older version, and
+   skips when the tag already exists; otherwise it creates tag `v<version>` and
    a GitHub Release, then runs `gh workflow run publish.yml --ref v<version>`.
 4. `publish.yml` checks out that ref, runs CI, and publishes via OIDC.
 5. Run the [verification checklist](#post-release-verification-checklist).
