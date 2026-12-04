@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.16 - 2026-12-04
+
+### Changed
+
+- README install section now shows a pinned npm install (`pi install npm:pi-autotalk@0.1.14`)
+  and states that a version merged to `main` is not published until the maintainer dispatches
+  `.github/workflows/auto-release.yml`; the inaccurate on-merge auto-release description in the
+  Release section is corrected to the actual `workflow_dispatch` trigger.
+- README Development section lists all four `npm run ci` steps in order (typecheck, test,
+  `smoke:pi`, `pack:check`) and names `scripts/pi-sdk-smoke.mjs`, the smoke that spawns a real
+  Pi host.
+- README Package contents now matches `package.json#files`: the previously listed `tests/` is
+  not published, and the published root documents are named.
+
 ## 0.1.15 - 2026-11-08
 
 ### Fixed
