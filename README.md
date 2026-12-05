@@ -52,7 +52,9 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 
 - Default: `10` seconds.
 - Allowed range: `5` to `120` seconds.
-- Settings UI rejects non-integers and out-of-range values.
+- Settings UI accepts only plain decimal digits. Forms such as `1e1`, `0x10`, `+10` or `10.0`
+  are rejected with the range warning and the previous interval stays active, instead of being
+  coerced to another number of seconds.
 
 ### Typing guard
 

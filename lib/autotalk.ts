@@ -46,10 +46,19 @@ export function normalizeSettings(value: unknown): AutoTalkSettings {
   return { intervalSec, deliveryMode };
 }
 
+/**
+ * Plain decimal digits, the only string form the settings prompt accepts.
+ * `Number()` is deliberately not used as the string parser: it also accepts `0x10`, `1e1`,
+ * `+10` and `10.0`, which would silently apply an unexpected number of seconds.
+ */
+const DECIMAL_INTEGER_PATTERN = /^[0-9]+$/;
+
 /** Parses an interval in seconds; returns `undefined` when out of range or invalid. */
 export function normalizeInterval(value: unknown): number | undefined {
-  if (typeof value === "string" && value.trim() !== "") {
-    return normalizeInterval(Number(value));
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!DECIMAL_INTEGER_PATTERN.test(trimmed)) return undefined;
+    return normalizeInterval(Number(trimmed));
   }
 
   if (typeof value !== "number" || !Number.isInteger(value)) return undefined;

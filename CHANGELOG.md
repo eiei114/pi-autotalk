@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.18 - 2026-12-05
+
+### Fixed
+
+- `/autotalk:settings` now rejects interval strings that are not plain decimal digits. The prompt
+  previously ran them through `Number()`, so `0x10` silently configured 16 seconds and `1e1`
+  configured 10; `+10`, `10.0`, `0b1010` and `1_0` were coerced or ignored instead of being
+  refused. Such entries now keep the persisted and active interval and show the existing
+  "Interval must be an integer from 5 to 120 seconds." warning. Real JSON numbers
+  (`intervalSec` from `settings.json`) and integer-like decimal strings such as ` 10 ` and `007`
+  are still accepted within the 5–120 range.
+- `tests/autotalk.test.mjs` covers the accepted and rejected string forms, and
+  `tests/extension-registration.test.mjs` drives `/autotalk:settings` with a hex entry to prove the
+  warning, the unchanged timer and the untouched settings file.
+
 ## 0.1.17 - 2026-12-05
 
 ### Changed
