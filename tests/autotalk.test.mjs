@@ -15,6 +15,48 @@ test("normalizeInterval accepts only integer seconds in range", () => {
   assert.equal(autotalk.normalizeInterval("abc"), undefined);
 });
 
+test("normalizeInterval reads string input as plain decimal digits, never via Number()", () => {
+  // Accepted: decimal digit strings in range, including surrounding spaces and leading zeros.
+  for (const [value, expected] of [
+    ["5", 5],
+    ["10", 10],
+    ["120", 120],
+    [" 10 ", 10],
+    ["007", 7],
+  ]) {
+    assert.equal(autotalk.normalizeInterval(value), expected, `${JSON.stringify(value)} in range`);
+  }
+
+  // Rejected: integer values out of range, so the range check still applies after parsing.
+  for (const value of ["4", "121"]) {
+    assert.equal(autotalk.normalizeInterval(value), undefined, `${JSON.stringify(value)} out of range`);
+  }
+
+  // Rejected: Number() would coerce every one of these to a plausible interval in range.
+  for (const value of ["0x10", "1e1", "+10", "10.0", "-10", "0b1010", "1_0", "Infinity", "10s", "", " "]) {
+    assert.equal(
+      autotalk.normalizeInterval(value),
+      undefined,
+      `${JSON.stringify(value)} is not a decimal digit string`,
+    );
+  }
+});
+
+test("normalizeInterval keeps accepting real numbers from persisted settings", () => {
+  for (const value of [5, 10, 120]) {
+    assert.equal(autotalk.normalizeInterval(value), value, `${value} is a valid interval number`);
+  }
+  for (const value of [4, 121, 10.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(autotalk.normalizeInterval(value), undefined, `${value} is not a valid interval`);
+  }
+  assert.equal(autotalk.normalizeInterval(null), undefined);
+  assert.equal(autotalk.normalizeInterval(undefined), undefined);
+  assert.deepEqual(autotalk.normalizeSettings({ intervalSec: 20 }), {
+    intervalSec: 20,
+    deliveryMode: "followUp",
+  });
+});
+
 test("normalizeSettings falls back for invalid values", () => {
   assert.deepEqual(autotalk.normalizeSettings({ intervalSec: 30, deliveryMode: "steer" }), {
     intervalSec: 30,

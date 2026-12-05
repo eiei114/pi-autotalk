@@ -1,5 +1,5 @@
 ﻿import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -592,4 +592,100 @@ test("a failed settings save preserves the active timer, delivery mode, and foot
   await commands.get("autotalk:on")("", ctx);
   assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
   await commands.get("autotalk:off")("", ctx);
+});
+
+test("a non-decimal interval entry warns and keeps the saved and active interval", async () => {
+  const originalNow = Date.now;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+  const settingsPath = join(settingsDir, "settings.json");
+  // Settings that already exist on disk: the hex entry below must leave these bytes untouched.
+  const seededSettings = `{\n  "intervalSec": 20,\n  "deliveryMode": "steer"\n}\n`;
+  const now = 1_000;
+  const timers = [];
+  const clearedTimers = [];
+  const commands = new Map();
+  const sessionStartHandlers = [];
+  const notifications = [];
+  const statuses = [];
+  const prompts = [];
+  let selectPrompts = 0;
+
+  await mkdir(settingsDir, { recursive: true });
+  await writeFile(settingsPath, seededSettings, "utf8");
+  Date.now = () => now;
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on(event, handler) {
+        if (event === "session_start") sessionStartHandlers.push(handler);
+      },
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage() {},
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => "",
+        setEditorText() {},
+        setStatus: (_key, status) => statuses.push(status),
+        theme: { fg: (_color, text) => text },
+        input: async (prompt, defaultValue) => {
+          prompts.push([prompt, defaultValue]);
+          return "0x10";
+        },
+        select: async () => {
+          selectPrompts++;
+          return "followUp";
+        },
+        notify: (...args) => notifications.push(args),
+      },
+    };
+
+    for (const handler of sessionStartHandlers) await handler({}, ctx);
+    await commands.get("autotalk:on")("", ctx);
+    const activeDelays = timers.map(({ delay }) => delay);
+    assert.deepEqual(activeDelays, [250, 20_000]);
+
+    await commands.get("autotalk:settings")("", ctx);
+
+    assert.deepEqual(notifications, [
+      ["Interval must be an integer from 5 to 120 seconds.", "warning"],
+    ]);
+    // The prompt offered the still-active interval, not a coerced 16.
+    assert.deepEqual(prompts, [["AutoTalk interval seconds (5-120):", "20"]]);
+    // Rejection returns before the delivery-mode prompt and before any save.
+    assert.equal(selectPrompts, 0);
+    assert.deepEqual(timers.map(({ delay }) => delay), activeDelays);
+    assert.deepEqual(clearedTimers, []);
+    assert.equal(statuses.at(-1), "AutoTalk on 20s steer");
+    assert.equal(await readFile(settingsPath, "utf8"), seededSettings);
+
+    await commands.get("autotalk:off")("", ctx);
+  } finally {
+    Date.now = originalNow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
 });
