@@ -204,7 +204,7 @@ npm install
 npm run ci
 ```
 
-`npm run ci` runs four steps in this order:
+`npm run ci` runs five steps in this order:
 
 1. `npm run typecheck` — `tsc --noEmit`
 2. `npm test` — `node --test tests/*.test.mjs`
@@ -214,6 +214,10 @@ npm run ci
    `docs/verification/pi-sdk-smoke.json`
 4. `npm run pack:check` — `npm pack --dry-run`, printing the tarball contents the
    Package contents table above lists
+5. `npm run publish:guard` — `node scripts/check-no-npm-token.mjs`, which fails
+   when any workflow in `.github/workflows/` references `NPM_TOKEN` or
+   `NODE_AUTH_TOKEN`. Publishing uses npm Trusted Publishing (OIDC) and takes no
+   long-lived token; see `docs/release.md`.
 
 On pull requests, CI also runs `npm run version:check` to validate optional version bumps (semver must increase; `CHANGELOG.md` is required when the version changes). Before opening a PR that bumps `package.json#version`, run:
 
