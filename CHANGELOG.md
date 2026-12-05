@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.17 - 2026-12-05
+
+### Changed
+
+- `npm run ci` now runs a required `npm run publish:guard`
+  (`scripts/check-no-npm-token.mjs`), which fails when any file in
+  `.github/workflows/` references `NPM_TOKEN` or `NODE_AUTH_TOKEN`, so a workflow
+  cannot quietly reintroduce a long-lived npm token alongside Trusted Publishing.
+- `tests/ci-workflows.test.mjs` fails when `package.json#scripts.ci` stops running
+  `publish:guard`, and proves the guard exits non-zero on a token reference.
+- README Development section lists all five `npm run ci` steps, including the new
+  publish guard.
+
 ## 0.1.16 - 2026-12-04
 
 ### Changed
