@@ -1,5 +1,5 @@
 ﻿import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -845,3 +845,247 @@ for (const [name, seed] of [
     }
   });
 }
+
+const NON_UI_WARNING = ["AutoTalk requires Pi interactive UI.", "warning"];
+
+// A headless Pi session still has the notification channel but no editor, prompts or footer.
+// Every side effect a guarded command could produce is recorded here so the assertions can
+// prove that none of them happened.
+function createNonUiContext() {
+  const observed = {
+    notifications: [],
+    statuses: [],
+    editorReads: 0,
+    editorWrites: [],
+    selectCalls: 0,
+    inputCalls: 0,
+  };
+  const ctx = {
+    hasUI: false,
+    isIdle: () => true,
+    ui: {
+      getEditorText() {
+        observed.editorReads++;
+        return "memo";
+      },
+      setEditorText(text) {
+        observed.editorWrites.push(text);
+      },
+      setStatus: (_key, status) => observed.statuses.push(status),
+      theme: { fg: (_color, text) => text },
+      notify: (...args) => observed.notifications.push(args),
+      select: async () => {
+        observed.selectCalls++;
+        return "steer";
+      },
+      input: async () => {
+        observed.inputCalls++;
+        return "15";
+      },
+    },
+  };
+  return { ctx, observed };
+}
+
+test("/autotalk:on without UI warns, starts no timer, and leaves the footer unset", async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const timers = [];
+  const commands = new Map();
+  const sentMessages = [];
+
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = () => {};
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on() {},
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage: (...args) => sentMessages.push(args),
+    });
+
+    const { ctx, observed } = createNonUiContext();
+    // Snapshot the observable state at the moment of the warning: nothing may follow it.
+    const atWarning = [];
+    const notify = ctx.ui.notify;
+    ctx.ui.notify = (...args) => {
+      atWarning.push({
+        timers: timers.length,
+        statuses: observed.statuses.length,
+        editorReads: observed.editorReads,
+      });
+      notify(...args);
+    };
+
+    await commands.get("autotalk:on")("", ctx);
+
+    assert.deepEqual(observed.notifications, [NON_UI_WARNING]);
+    assert.deepEqual(atWarning, [{ timers: 0, statuses: 0, editorReads: 0 }]);
+    // No tick timer and no editor watcher: AutoTalk never arms itself without a UI.
+    assert.deepEqual(timers, []);
+    // No editor poll and no footer write, before or after the warning.
+    assert.equal(observed.editorReads, 0);
+    assert.deepEqual(observed.editorWrites, []);
+    assert.deepEqual(observed.statuses, []);
+    assert.deepEqual(sentMessages, []);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+for (const [command, label] of [
+  ["autotalk:mode", "/autotalk:mode"],
+  ["autotalk:settings", "/autotalk:settings"],
+]) {
+  test(`${label} without UI warns without prompting and creates no settings file`, async () => {
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    const originalHome = process.env.HOME;
+    const originalUserProfile = process.env.USERPROFILE;
+    const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+    const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+    const timers = [];
+    const commands = new Map();
+    const sentMessages = [];
+
+    globalThis.setInterval = (callback, delay) => {
+      const timer = { callback, delay };
+      timers.push(timer);
+      return timer;
+    };
+    globalThis.clearInterval = () => {};
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+
+    try {
+      registerAutoTalk({
+        on() {},
+        registerCommand(name, options) {
+          commands.set(name, options.handler);
+        },
+        sendUserMessage: (...args) => sentMessages.push(args),
+      });
+
+      const { ctx, observed } = createNonUiContext();
+      await commands.get(command)("", ctx);
+
+      assert.deepEqual(observed.notifications, [NON_UI_WARNING]);
+      assert.equal(observed.selectCalls, 0);
+      assert.equal(observed.inputCalls, 0);
+      assert.deepEqual(timers, []);
+      assert.deepEqual(observed.statuses, []);
+      assert.equal(observed.editorReads, 0);
+      assert.deepEqual(sentMessages, []);
+      // No settings file and no parent directory: the command returned before any save.
+      await assert.rejects(readFile(join(settingsDir, "settings.json"), "utf8"), {
+        code: "ENOENT",
+      });
+      await assert.rejects(readdir(settingsDir), { code: "ENOENT" });
+    } finally {
+      globalThis.setInterval = originalSetInterval;
+      globalThis.clearInterval = originalClearInterval;
+      if (originalHome === undefined) delete process.env.HOME;
+      else process.env.HOME = originalHome;
+      if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = originalUserProfile;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+}
+
+test("/autotalk:off without UI stops the active timers and does not throw", async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const timers = [];
+  const clearedTimers = [];
+  const commands = new Map();
+  const sentMessages = [];
+  const uiStatuses = [];
+  const uiNotifications = [];
+
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on() {},
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage: (...args) => sentMessages.push(args),
+    });
+
+    const uiContext = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => "memo",
+        setEditorText() {},
+        setStatus: (_key, status) => uiStatuses.push(status),
+        theme: { fg: (_color, text) => text },
+        notify: (...args) => uiNotifications.push(args),
+      },
+    };
+
+    await commands.get("autotalk:on")("", uiContext);
+    assert.deepEqual(timers.map(({ delay }) => delay), [250, 10_000]);
+    const activeTimers = timers.slice();
+    const tickTimer = timers.find((timer) => timer.delay === 10_000);
+
+    const { ctx, observed } = createNonUiContext();
+    // Off needs no UI: it only clears the tick timer and the editor watcher, then bails out of
+    // the footer update because a headless context has no footer.
+    await commands.get("autotalk:off")("", ctx);
+
+    assert.deepEqual(clearedTimers.map(({ delay }) => delay), [10_000, 250]);
+    assert.equal(clearedTimers.length, activeTimers.length);
+    for (const timer of clearedTimers) assert.ok(activeTimers.includes(timer));
+    assert.deepEqual(observed.notifications, []);
+    assert.deepEqual(observed.statuses, []);
+    assert.deepEqual(uiStatuses, ["AutoTalk on 10s followUp"]);
+
+    // A stale tick from the stopped timer cannot send anything after the headless off.
+    tickTimer.callback();
+    assert.deepEqual(sentMessages, []);
+    assert.equal(observed.editorReads, 0);
+
+    // A second headless off on an already-idle extension is a no-op, not a throw.
+    await commands.get("autotalk:off")("", ctx);
+    assert.equal(timers.length, 2);
+    assert.equal(clearedTimers.length, activeTimers.length);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
