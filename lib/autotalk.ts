@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export type DeliveryMode = "followUp" | "steer";
 
@@ -33,17 +33,72 @@ export function isDeliveryMode(value: unknown): value is DeliveryMode {
   return value === "followUp" || value === "steer";
 }
 
+/**
+ * Normalized settings plus one human-readable line per persisted value that was rejected.
+ * Every warning names the field path, the value that was read and the fallback that is used,
+ * so a hand-edited settings file is reported instead of silently replaced.
+ */
+export interface AutoTalkSettingsReport {
+  settings: AutoTalkSettings;
+  warnings: string[];
+}
+
+/** Renders a rejected persisted value the way it appeared in the file. */
+function formatRejectedValue(value: unknown): string {
+  let rendered: string;
+  try {
+    rendered = JSON.stringify(value) ?? String(value);
+  } catch {
+    rendered = String(value);
+  }
+  return rendered.length > 80 ? `${rendered.slice(0, 80)}...` : rendered;
+}
+
 /** Coerces unknown persisted settings into a valid `AutoTalkSettings` object. */
 export function normalizeSettings(value: unknown): AutoTalkSettings {
-  if (!value || typeof value !== "object") return { ...DEFAULT_SETTINGS };
+  return normalizeSettingsWithReport(value).settings;
+}
+
+/** Coerces persisted settings and reports every value that was replaced by a fallback. */
+export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsReport {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      settings: { ...DEFAULT_SETTINGS },
+      warnings: [
+        `settings: expected a JSON object, got ${formatRejectedValue(value)}; using defaults`,
+      ],
+    };
+  }
 
   const candidate = value as { intervalSec?: unknown; deliveryMode?: unknown };
-  const intervalSec = normalizeInterval(candidate.intervalSec) ?? DEFAULT_SETTINGS.intervalSec;
+  const warnings: string[] = [];
+
+  const intervalSec = normalizeInterval(candidate.intervalSec);
+  if (intervalSec === undefined && "intervalSec" in candidate) {
+    warnings.push(
+      `intervalSec: expected an integer from ${MIN_INTERVAL_SEC} to ${MAX_INTERVAL_SEC} seconds, ` +
+        `got ${formatRejectedValue(candidate.intervalSec)}; using ${DEFAULT_SETTINGS.intervalSec}`,
+    );
+  }
+
   const deliveryMode = isDeliveryMode(candidate.deliveryMode)
     ? candidate.deliveryMode
     : DEFAULT_SETTINGS.deliveryMode;
+  if (!isDeliveryMode(candidate.deliveryMode) && "deliveryMode" in candidate) {
+    warnings.push(
+      `deliveryMode: expected ${DELIVERY_MODE_OPTIONS.map((mode) => `"${mode}"`).join(" or ")}, ` +
+        `got ${formatRejectedValue(candidate.deliveryMode)}; ` +
+        `using "${DEFAULT_SETTINGS.deliveryMode}"`,
+    );
+  }
 
-  return { intervalSec, deliveryMode };
+  return {
+    settings: {
+      intervalSec: intervalSec ?? DEFAULT_SETTINGS.intervalSec,
+      deliveryMode,
+    },
+    warnings,
+  };
 }
 
 /**
@@ -68,12 +123,44 @@ export function normalizeInterval(value: unknown): number | undefined {
 
 /** Loads settings from disk, falling back to defaults when the file is missing or invalid. */
 export async function loadSettings(path = getSettingsPath()): Promise<AutoTalkSettings> {
+  return (await loadSettingsWithReport(path)).settings;
+}
+
+/**
+ * Loads settings from disk and reports what could not be used.
+ * A missing file is the normal first-run state and stays silent; an unreadable, truncated or
+ * rejected-persisted-value file produces one warning line per problem.
+ */
+export async function loadSettingsWithReport(
+  path = getSettingsPath(),
+): Promise<AutoTalkSettingsReport> {
+  const file = basename(path);
+  let text: string;
+
   try {
-    const text = await readFile(path, "utf8");
-    return normalizeSettings(JSON.parse(text));
-  } catch {
-    return { ...DEFAULT_SETTINGS };
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return { settings: { ...DEFAULT_SETTINGS }, warnings: [] };
+    }
+    const code = (error as NodeJS.ErrnoException)?.code ?? "an unreadable file";
+    return {
+      settings: { ...DEFAULT_SETTINGS },
+      warnings: [`${file}: expected a readable file, got ${code}; using defaults`],
+    };
   }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {
+      settings: { ...DEFAULT_SETTINGS },
+      warnings: [`${file}: expected valid JSON, got a file that does not parse; using defaults`],
+    };
+  }
+
+  return normalizeSettingsWithReport(parsed);
 }
 
 /** Persists settings as formatted JSON, creating parent directories when needed. */

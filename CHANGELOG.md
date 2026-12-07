@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.19 - 2026-12-07
+
+### Added
+
+- Persisted settings that are rejected are now reported instead of silently replaced. On
+  `session_start`, when `~/.pi/agent/extensions/autotalk/settings.json` exists but a field cannot be
+  used, AutoTalk shows one `warning` notification naming each rejected field path, the value read
+  and the fallback in use, for example
+  `intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10` and
+  `deliveryMode: expected "followUp" or "steer", got "interrupt"; using "followUp"`.
+- `lib/autotalk.ts` exposes `normalizeSettingsWithReport()` and `loadSettingsWithReport()` returning
+  `{ settings, warnings }`; `normalizeSettings()` and `loadSettings()` keep their previous
+  signatures and results.
+- A truncated or otherwise unparsable settings file is reported in the same notification, so a
+  damaged file is distinguishable from a missing one. A missing file stays silent, the session
+  still starts with AutoTalk off, and the effective runtime defaults are unchanged.
+- `tests/autotalk.test.mjs` and `tests/extension-registration.test.mjs` cover a rejected interval, a
+  rejected delivery mode, the silent missing-file and valid-file cases, and the truncated file.
+- README settings persistence section documents the new warning and its one-line format.
+
 ## 0.1.18 - 2026-12-05
 
 ### Fixed
