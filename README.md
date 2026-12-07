@@ -121,6 +121,19 @@ Example:
 
 The enabled/disabled state is **never persisted**. Every Pi session starts with AutoTalk off.
 
+A value that falls outside this contract never breaks startup. If `settings.json` exists but a
+field cannot be used, AutoTalk keeps the documented fallback and reports one warning line per
+rejected field when the session starts, naming the field, the value that was read and the fallback
+in use:
+
+```text
+AutoTalk used fallbacks for persisted settings:
+intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10
+```
+
+A missing file is the normal first-run state and stays silent, and a file that does not parse is
+reported the same way, so a damaged settings file is distinguishable from an absent one.
+
 ## Install
 
 ### From npm

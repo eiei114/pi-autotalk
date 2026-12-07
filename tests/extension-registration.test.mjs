@@ -689,3 +689,159 @@ test("a non-decimal interval entry warns and keeps the saved and active interval
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("session start reports rejected persisted settings once and keeps today's defaults", async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+  const settingsPath = join(settingsDir, "settings.json");
+  // Both values are outside the documented contract and must be reported, not rewritten.
+  const seededSettings = `{\n  "intervalSec": 3,\n  "deliveryMode": "interrupt"\n}\n`;
+  const timers = [];
+  const commands = new Map();
+  const sessionStartHandlers = [];
+  const notifications = [];
+  const statuses = [];
+
+  await mkdir(settingsDir, { recursive: true });
+  await writeFile(settingsPath, seededSettings, "utf8");
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = () => {};
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on(event, handler) {
+        if (event === "session_start") sessionStartHandlers.push(handler);
+      },
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage() {},
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => "",
+        setEditorText() {},
+        setStatus: (_key, status) => statuses.push(status),
+        theme: { fg: (_color, text) => text },
+        notify: (...args) => notifications.push(args),
+      },
+    };
+
+    for (const handler of sessionStartHandlers) await handler({}, ctx);
+
+    assert.equal(notifications.length, 1, "one notification per session");
+    const [body, level] = notifications[0];
+    assert.equal(level, "warning");
+    assert.match(body, /intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10/);
+    assert.match(
+      body,
+      /deliveryMode: expected "followUp" or "steer", got "interrupt"; using "followUp"/,
+    );
+
+    // The session still starts with AutoTalk disabled and the documented defaults in effect.
+    assert.deepEqual(statuses, [undefined]);
+    assert.deepEqual(timers, []);
+    await commands.get("autotalk:on")("", ctx);
+    assert.deepEqual(timers.map(({ delay }) => delay), [250, 10_000]);
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+    assert.equal(await readFile(settingsPath, "utf8"), seededSettings);
+    await commands.get("autotalk:off")("", ctx);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+for (const [name, seed] of [
+  ["a missing settings file", undefined],
+  ["a valid settings file", `{\n  "intervalSec": 30,\n  "deliveryMode": "steer"\n}\n`],
+]) {
+  test(`session start stays silent for ${name}`, async () => {
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    const originalHome = process.env.HOME;
+    const originalUserProfile = process.env.USERPROFILE;
+    const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+    const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+    const timers = [];
+    const commands = new Map();
+    const sessionStartHandlers = [];
+    const notifications = [];
+    const statuses = [];
+
+    if (seed !== undefined) {
+      await mkdir(settingsDir, { recursive: true });
+      await writeFile(join(settingsDir, "settings.json"), seed, "utf8");
+    }
+    globalThis.setInterval = (callback, delay) => {
+      const timer = { callback, delay };
+      timers.push(timer);
+      return timer;
+    };
+    globalThis.clearInterval = () => {};
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+
+    try {
+      registerAutoTalk({
+        on(event, handler) {
+          if (event === "session_start") sessionStartHandlers.push(handler);
+        },
+        registerCommand(name, options) {
+          commands.set(name, options.handler);
+        },
+        sendUserMessage() {},
+      });
+
+      const ctx = {
+        hasUI: true,
+        isIdle: () => true,
+        ui: {
+          getEditorText: () => "",
+          setEditorText() {},
+          setStatus: (_key, status) => statuses.push(status),
+          theme: { fg: (_color, text) => text },
+          notify: (...args) => notifications.push(args),
+        },
+      };
+
+      for (const handler of sessionStartHandlers) await handler({}, ctx);
+      assert.deepEqual(notifications, []);
+
+      await commands.get("autotalk:on")("", ctx);
+      const expected = seed === undefined ? "AutoTalk on 10s followUp" : "AutoTalk on 30s steer";
+      assert.equal(statuses.at(-1), expected);
+      assert.deepEqual(
+        timers.map(({ delay }) => delay),
+        [250, seed === undefined ? 10_000 : 30_000],
+      );
+      await commands.get("autotalk:off")("", ctx);
+    } finally {
+      globalThis.setInterval = originalSetInterval;
+      globalThis.clearInterval = originalClearInterval;
+      if (originalHome === undefined) delete process.env.HOME;
+      else process.env.HOME = originalHome;
+      if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = originalUserProfile;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+}

@@ -129,6 +129,72 @@ test("loadSettings falls back to defaults when persisted JSON is malformed", asy
   }
 });
 
+test("normalizeSettingsWithReport names each rejected persisted value", () => {
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 3, deliveryMode: "interrupt" }), {
+    settings: { intervalSec: autotalk.DEFAULT_INTERVAL_SEC, deliveryMode: "followUp" },
+    warnings: [
+      "intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10",
+      'deliveryMode: expected "followUp" or "steer", got "interrupt"; using "followUp"',
+    ],
+  });
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 7, deliveryMode: "steer" }), {
+    settings: { intervalSec: 7, deliveryMode: "steer" },
+    warnings: [],
+  });
+  // Absent keys are not rejections: they fall back to the documented default silently.
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 20 }), {
+    settings: { intervalSec: 20, deliveryMode: "followUp" },
+    warnings: [],
+  });
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: "nope" }).warnings, [
+    'intervalSec: expected an integer from 5 to 120 seconds, got "nope"; using 10',
+  ]);
+});
+
+test("loadSettingsWithReport warns on rejected values and stays silent when the file is absent or valid", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
+  const settingsPath = join(dir, "settings.json");
+
+  try {
+    assert.deepEqual(await autotalk.loadSettingsWithReport(settingsPath), {
+      settings: { ...autotalk.DEFAULT_SETTINGS },
+      warnings: [],
+    });
+
+    await writeFile(
+      settingsPath,
+      JSON.stringify({ intervalSec: 3, deliveryMode: "interrupt" }),
+      "utf8",
+    );
+    const rejected = await autotalk.loadSettingsWithReport(settingsPath);
+    assert.deepEqual(rejected.settings, autotalk.DEFAULT_SETTINGS);
+    assert.deepEqual(rejected.warnings, [
+      "intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10",
+      'deliveryMode: expected "followUp" or "steer", got "interrupt"; using "followUp"',
+    ]);
+
+    await writeFile(
+      settingsPath,
+      JSON.stringify({ intervalSec: 30, deliveryMode: "steer" }),
+      "utf8",
+    );
+    assert.deepEqual(await autotalk.loadSettingsWithReport(settingsPath), {
+      settings: { intervalSec: 30, deliveryMode: "steer" },
+      warnings: [],
+    });
+
+    // A truncated file is damaged, not missing, so it reports one line naming the file.
+    await writeFile(settingsPath, '{"intervalSec":', "utf8");
+    const truncated = await autotalk.loadSettingsWithReport(settingsPath);
+    assert.deepEqual(truncated.settings, autotalk.DEFAULT_SETTINGS);
+    assert.deepEqual(truncated.warnings, [
+      "settings.json: expected valid JSON, got a file that does not parse; using defaults",
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("saveSettings writes readable global settings JSON", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
   const settingsPath = join(dir, "settings.json");

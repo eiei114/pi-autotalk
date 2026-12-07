@@ -10,7 +10,7 @@ import {
   formatThoughtMemo,
   IDLE_BEFORE_SEND_MS,
   isDeliveryMode,
-  loadSettings,
+  loadSettingsWithReport,
   normalizeInterval,
   saveSettings,
   WATCH_EDITOR_MS,
@@ -209,10 +209,23 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", async (_event, ctx) => {
     latestContext = ctx;
-    settings = await loadSettings();
+    const loaded = await loadSettingsWithReport();
+    settings = loaded.settings;
     enabled = false;
     clearTimers();
     updateStatus(ctx);
+
+    // The settings file exists but something in it could not be used: say what was replaced,
+    // once per session. A missing file is the normal first-run state and stays silent.
+    if (loaded.warnings.length > 0 && ctx.hasUI) {
+      ctx.ui.notify(
+        [
+          "AutoTalk used fallbacks for persisted settings:",
+          ...loaded.warnings,
+        ].join("\n"),
+        "warning",
+      );
+    }
   });
 
   pi.on("session_shutdown", () => {
