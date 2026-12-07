@@ -1,7 +1,7 @@
 ﻿import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
 const autotalk = await import("../lib/autotalk.ts");
@@ -190,6 +190,127 @@ test("loadSettingsWithReport warns on rejected values and stays silent when the 
     assert.deepEqual(truncated.warnings, [
       "settings.json: expected valid JSON, got a file that does not parse; using defaults",
     ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+/** Records what `saveSettings` asks the filesystem to do, then does it for real. */
+function recordingWriter(overrides = {}) {
+  const calls = { written: [], renames: 0, unlinks: 0 };
+  const writer = {
+    writeFile: async (path, data, encoding) => {
+      calls.written.push({ path, data, encoding });
+      if (overrides.writeFile) return overrides.writeFile(path, data, encoding);
+      await writeFile(path, data, encoding);
+    },
+    rename: async (from, to) => {
+      calls.renames += 1;
+      if (overrides.rename) return overrides.rename(from, to);
+      await rename(from, to);
+    },
+    unlink: async (path) => {
+      calls.unlinks += 1;
+      await unlink(path);
+    },
+  };
+  return { calls, writer };
+}
+
+test("saveSettings replaces settings.json through a sibling temporary file and rename", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
+  const settingsPath = join(dir, "settings.json");
+  const settings = { intervalSec: 45, deliveryMode: "steer" };
+  const { calls, writer } = recordingWriter();
+
+  try {
+    await autotalk.saveSettings(settings, settingsPath, writer);
+
+    assert.equal(calls.written.length, 1, "settings must be written exactly once, never in place");
+    const [write] = calls.written;
+    assert.notEqual(write.path, settingsPath, "the bytes must not be written to the live path");
+    assert.equal(dirname(write.path), dirname(settingsPath), "the temporary file must be a sibling");
+    assert.match(
+      basename(write.path),
+      /^settings\.json\.\d+\.[0-9a-f-]+\.tmp$/,
+      "the temporary file must be settings.json.<pid>.<random>.tmp",
+    );
+    assert.equal(write.data, `${JSON.stringify(settings, null, 2)}\n`);
+    assert.equal(calls.renames, 1, "the temporary file must be renamed into place");
+
+    assert.deepEqual(
+      await readdir(dir),
+      ["settings.json"],
+      "a successful save must leave no *.tmp file behind",
+    );
+    assert.deepEqual(await autotalk.loadSettings(settingsPath), settings);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a save interrupted at the replace step keeps the previous settings.json byte-for-byte", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
+  const settingsPath = join(dir, "settings.json");
+  const previous = `${JSON.stringify({ intervalSec: 15, deliveryMode: "steer" }, null, 2)}\n`;
+
+  const { calls, writer } = recordingWriter({
+    rename: async () => {
+      throw Object.assign(new Error("simulated crash before the replace"), { code: "EIO" });
+    },
+  });
+
+  try {
+    await writeFile(settingsPath, previous, "utf8");
+
+    await assert.rejects(
+      autotalk.saveSettings({ intervalSec: 90, deliveryMode: "followUp" }, settingsPath, writer),
+      /simulated crash before the replace/,
+      "a failed replace must be reported to the caller",
+    );
+
+    assert.equal(
+      await readFile(settingsPath, "utf8"),
+      previous,
+      "the previous settings.json must stay byte-identical",
+    );
+    assert.deepEqual(await autotalk.loadSettings(settingsPath), {
+      intervalSec: 15,
+      deliveryMode: "steer",
+    });
+    assert.equal(calls.unlinks, 1, "the temporary file must be removed when the replace fails");
+    assert.deepEqual(
+      await readdir(dir),
+      ["settings.json"],
+      "a failed save must not leave a temporary file or delete the live file",
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a save that fails before the replace never touches the existing settings.json", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
+  const settingsPath = join(dir, "settings.json");
+  const previous = `${JSON.stringify(autotalk.DEFAULT_SETTINGS, null, 2)}\n`;
+
+  const { calls, writer } = recordingWriter({
+    writeFile: async () => {
+      throw Object.assign(new Error("simulated full disk"), { code: "ENOSPC" });
+    },
+  });
+
+  try {
+    await writeFile(settingsPath, previous, "utf8");
+
+    await assert.rejects(
+      autotalk.saveSettings({ intervalSec: 7, deliveryMode: "steer" }, settingsPath, writer),
+      /simulated full disk/,
+    );
+
+    assert.equal(await readFile(settingsPath, "utf8"), previous);
+    assert.equal(calls.renames, 0, "nothing may be renamed into place after a failed write");
+    assert.deepEqual(await readdir(dir), ["settings.json"]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

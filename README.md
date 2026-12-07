@@ -134,6 +134,11 @@ intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10
 A missing file is the normal first-run state and stays silent, and a file that does not parse is
 reported the same way, so a damaged settings file is distinguishable from an absent one.
 
+AutoTalk writes this file atomically: the settings go to a sibling temporary file that is renamed
+over `settings.json`, so an interrupted session (a kill, a crash or a full disk) leaves either the
+previous file or the new one. The interval and delivery mode you chose survive, and a failed save
+reports `Could not save AutoTalk settings. No changes applied.` instead of changing the file.
+
 ## Install
 
 ### From npm
