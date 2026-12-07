@@ -38,6 +38,11 @@ Every item below is on `main` and names the file or test that proves it.
   timer, delivery mode, and footer`)
 - [x] Settings persistence (`~/.pi/agent/extensions/autotalk/settings.json`) — `lib/autotalk.ts`
   (`getSettingsPath`, `loadSettings`, `saveSettings`)
+- [x] Settings are written atomically, so an interrupted save cannot truncate the file and reset
+  the interval — `lib/autotalk.ts` (`saveSettings` writes a sibling temporary file and renames it),
+  `tests/autotalk.test.mjs` (`saveSettings replaces settings.json through a sibling temporary file
+  and rename` / `a save interrupted at the replace step keeps the previous settings.json
+  byte-for-byte`)
 - [x] Enabled state never persisted (starts off every session) — `extensions/index.ts`
 - [x] Four slash commands: `/autotalk:on`, `:off`, `:mode`, `:settings` —
   `extensions/index.ts` (`registerCommand`), `tests/extension-registration.test.mjs`

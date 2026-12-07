@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -163,14 +164,47 @@ export async function loadSettingsWithReport(
   return normalizeSettingsWithReport(parsed);
 }
 
-/** Persists settings as formatted JSON, creating parent directories when needed. */
+/**
+ * The file operations `saveSettings` needs. They are injectable so a test can interrupt the
+ * replace step and prove the settings already on disk survive; production always uses the real
+ * `node:fs/promises` functions.
+ */
+export interface AutoTalkSettingsWriter {
+  writeFile(path: string, data: string, encoding: "utf8"): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  unlink(path: string): Promise<void>;
+}
+
+const defaultSettingsWriter: AutoTalkSettingsWriter = { writeFile, rename, unlink };
+
+/**
+ * Persists settings as formatted JSON, creating parent directories when needed.
+ *
+ * The live file is never written in place: the bytes go to a sibling temporary file that is
+ * renamed over `settings.json`, so an interrupted save (kill, crash, full disk) leaves either the
+ * previous file or the new one, never a truncated file that the next launch would silently
+ * replace with the defaults. The temporary file is removed when the replace fails, and the
+ * existing `settings.json` is never deleted as a fallback.
+ */
 export async function saveSettings(
   settings: AutoTalkSettings,
   path = getSettingsPath(),
+  writer: AutoTalkSettingsWriter = defaultSettingsWriter,
 ): Promise<void> {
+  const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify(settings, null, 2)}
-`, "utf8");
+  try {
+    await writer.writeFile(tempPath, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+    await writer.rename(tempPath, path);
+  } catch (error) {
+    try {
+      await writer.unlink(tempPath);
+    } catch {
+      // The temporary file was never created or is already gone; the save error is the one to report.
+    }
+    throw error;
+  }
 }
 
 /** Prefixes AutoTalk prompt bodies with the shared `[AutoTalk]` tag line. */

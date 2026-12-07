@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.20 - 2026-12-07
+
+### Fixed
+
+- AutoTalk settings are now written atomically, so an interrupted save can no longer reset the
+  interval and delivery mode on the next launch. `saveSettings` used to write
+  `~/.pi/agent/extensions/autotalk/settings.json` in place; a kill, a crash or a full disk during
+  that write left a truncated file, and the next Pi session silently fell back to
+  `intervalSec: 10` and `deliveryMode: "followUp"`. The bytes are now written to a sibling
+  `settings.json.<pid>.<random>.tmp` and renamed over `settings.json`, so a reader sees either the
+  previous file or the new one. When the replace fails the temporary file is removed and the
+  existing `settings.json` is left untouched — it is never deleted as a fallback.
+- `saveSettings` keeps its `(settings, path)` signature. Its optional third argument only supplies
+  the filesystem operations, which the new tests use to interrupt the replace step and to prove the
+  previous file survives byte-for-byte; production always uses `node:fs/promises`. No new
+  dependency, no file lock, and the written bytes keep the documented two-space JSON with one
+  trailing newline.
+- `tests/autotalk.test.mjs` covers the sibling temporary file plus rename, a save interrupted at the
+  replace step, a save that fails before it, and the absence of any `*.tmp` file after a successful
+  save; the existing documented path, key order and trailing-newline guards still pass.
+- README settings persistence section documents that saves are atomic.
+
 ## 0.1.19 - 2026-12-07
 
 ### Added
