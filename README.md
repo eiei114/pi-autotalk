@@ -43,6 +43,8 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 |---|---|
 | `/autotalk:on` | Start timed sending. Does not immediately send existing editor text. |
 | `/autotalk:off` | Stop timed sending and clear AutoTalk footer status. |
+| `/autotalk:pause` | Suspend sending while keeping the interval, delivery mode and editor buffer. |
+| `/autotalk:resume` | Resume sending after a pause, starting from a fresh 2s idle window. |
 | `/autotalk:mode` | Select busy-agent delivery mode: `followUp` or `steer`. |
 | `/autotalk:settings` | Configure interval seconds and delivery mode. |
 
@@ -88,6 +90,22 @@ When the agent is already responding:
 
 Use `followUp` for orderly logs. Use `steer` for live brainstorming and course correction.
 
+### Pause
+
+`/autotalk:pause` suspends sending without turning AutoTalk off. The enabled state, the
+interval, the delivery mode and the editor buffer are all kept, so nothing you typed during the
+pause is lost or sent. While paused the footer reads `AutoTalk paused` instead of
+`AutoTalk on 10s followUp`.
+
+`/autotalk:resume` clears the pause and restarts the timers from a fresh idle window, so the first
+send waits the documented 2 seconds rather than firing immediately. A memo typed during the pause
+is then sent once you have stopped typing.
+
+Pause is session-scoped, exactly like the enabled state: `/autotalk:pause` never writes
+`settings.json`, and `/autotalk:off`, session end and the next session start all clear it.
+`/autotalk:pause` while already paused, `/autotalk:resume` while not paused, and
+`/autotalk:pause` while AutoTalk is off each report the current state instead of failing.
+
 ## AutoTalk message format
 
 Non-empty editor text is sent like this:
@@ -119,7 +137,9 @@ Example:
 }
 ```
 
-The enabled/disabled state is **never persisted**. Every Pi session starts with AutoTalk off.
+The enabled/disabled state is **never persisted**. Every Pi session starts with AutoTalk off, and
+the pause is never persisted either: `/autotalk:pause` does not write this file, and every session
+starts unpaused.
 
 A value that falls outside this contract never breaks startup. If `settings.json` exists but a
 field cannot be used, AutoTalk keeps the documented fallback and reports one warning line per
@@ -201,6 +221,8 @@ Useful commands:
 ```text
 /autotalk:settings
 /autotalk:mode
+/autotalk:pause
+/autotalk:resume
 /autotalk:off
 ```
 
@@ -259,8 +281,8 @@ Safety choices in the MVP:
 
 - starts disabled on every launch;
 - requires explicit `/autotalk:on`;
-- never persists enabled state;
-- pauses while the editor begins with `/`;
+- never persists enabled state or the pause;
+- skips a tick while the editor begins with `/`;
 - does not clear the editor if new text appeared during send;
 - frames messages as thought memos, not direct execution requests;
 - asks the agent not to edit files, run commands, or send external requests unless explicitly requested.

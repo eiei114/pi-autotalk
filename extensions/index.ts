@@ -23,6 +23,7 @@ type Timer = ReturnType<typeof setInterval>;
 export default function (pi: ExtensionAPI) {
   let settings: AutoTalkSettings = { ...DEFAULT_SETTINGS };
   let enabled = false;
+  let paused = false;
   let tickTimer: Timer | undefined;
   let editorWatcher: Timer | undefined;
   let latestContext: ExtensionContext | undefined;
@@ -36,6 +37,16 @@ export default function (pi: ExtensionAPI) {
 
     if (!enabled) {
       ctx.ui.setStatus("autotalk", undefined);
+      return;
+    }
+
+    // Pause keeps the interval and delivery mode in effect, so the footer states the pause
+    // instead of the line those settings would normally render.
+    if (paused) {
+      ctx.ui.setStatus(
+        "autotalk",
+        ctx.ui.theme.fg("accent", "AutoTalk") + ctx.ui.theme.fg("dim", " paused"),
+      );
       return;
     }
 
@@ -91,7 +102,9 @@ export default function (pi: ExtensionAPI) {
 
   async function tick(): Promise<void> {
     const ctx = latestContext;
-    if (!enabled || sending || !ctx?.hasUI) return;
+    // A paused tick returns before observing the editor, so a memo typed during the pause is
+    // neither sent nor cleared, and the timer itself keeps running.
+    if (!enabled || paused || sending || !ctx?.hasUI) return;
 
     const editorText = observeEditor(ctx);
     if (editorText === undefined) return;
@@ -173,7 +186,36 @@ export default function (pi: ExtensionAPI) {
 
   function disable(ctx = latestContext): void {
     enabled = false;
+    paused = false;
     clearTimers();
+    updateStatus(ctx);
+  }
+
+  /** Suspends sending while keeping `enabled`, the interval, the mode and the timers. */
+  function pause(ctx: ExtensionCommandContext): void {
+    if (paused) {
+      ctx.ui.notify("AutoTalk is already paused.", "info");
+      return;
+    }
+
+    if (!enabled) {
+      ctx.ui.notify("AutoTalk is off. Use /autotalk:on to start it.", "info");
+      return;
+    }
+
+    paused = true;
+    updateStatus(ctx);
+  }
+
+  /** Clears the pause and restarts the timers from a fresh idle window. */
+  function resume(ctx: ExtensionCommandContext): void {
+    if (!paused) {
+      ctx.ui.notify("AutoTalk is not paused.", "info");
+      return;
+    }
+
+    paused = false;
+    if (enabled) startTimers(ctx);
     updateStatus(ctx);
   }
 
@@ -212,6 +254,7 @@ export default function (pi: ExtensionAPI) {
     const loaded = await loadSettingsWithReport();
     settings = loaded.settings;
     enabled = false;
+    paused = false;
     clearTimers();
     updateStatus(ctx);
 
@@ -230,6 +273,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_shutdown", () => {
     enabled = false;
+    paused = false;
     clearTimers();
   });
 
@@ -244,6 +288,20 @@ export default function (pi: ExtensionAPI) {
     description: "Stop AutoTalk timed editor sending",
     handler: async (_args, ctx) => {
       disable(ctx);
+    },
+  });
+
+  pi.registerCommand("autotalk:pause", {
+    description: "Pause AutoTalk sending without changing interval or mode",
+    handler: async (_args, ctx) => {
+      pause(ctx);
+    },
+  });
+
+  pi.registerCommand("autotalk:resume", {
+    description: "Resume AutoTalk sending after a pause",
+    handler: async (_args, ctx) => {
+      resume(ctx);
     },
   });
 

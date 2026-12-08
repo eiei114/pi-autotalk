@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 - 2026-12-08
+
+### Added
+
+- `/autotalk:pause` suspends AutoTalk sending without turning it off. `enabled`, the interval,
+  the delivery mode, `latestContext` and the editor buffer are all kept, and the tick timer keeps
+  running: a paused tick returns before observing the editor, so a memo typed during the pause is
+  neither sent nor cleared.
+- `/autotalk:resume` clears the pause and restarts the tick timer and editor watcher from a fresh
+  idle window (`lastInputChangeAt = Date.now()`), so the first send waits the documented 2 seconds
+  instead of firing immediately with the buffer queued during the pause.
+- The pause is session-scoped and never written to `~/.pi/agent/extensions/autotalk/settings.json`:
+  `/autotalk:off`, `session_shutdown` and `session_start` clear it, and a new session starts
+  unpaused. `/autotalk:pause` while already paused, `/autotalk:resume` while not paused, and
+  `/autotalk:pause` while AutoTalk is off each report the current state instead of erroring.
+- The footer renders `AutoTalk paused` while paused and returns to
+  `AutoTalk on <n>s <mode>` on resume; `updateStatus` remains the single place that renders it.
+- `tests/extension-registration.test.mjs` covers pause (no send, editor buffer and settings file
+  untouched), resume (fresh idle window, both timers re-armed, footer restored), the two no-op
+  states and the `session_start` / `session_shutdown` / `/autotalk:off` resets. README documents
+  the two commands and the pause rules.
+
 ## 0.1.20 - 2026-12-07
 
 ### Fixed

@@ -44,9 +44,17 @@ Every item below is on `main` and names the file or test that proves it.
   and rename` / `a save interrupted at the replace step keeps the previous settings.json
   byte-for-byte`)
 - [x] Enabled state never persisted (starts off every session) — `extensions/index.ts`
-- [x] Four slash commands: `/autotalk:on`, `:off`, `:mode`, `:settings` —
+- [x] Six slash commands: `/autotalk:on`, `:off`, `:pause`, `:resume`, `:mode`, `:settings` —
   `extensions/index.ts` (`registerCommand`), `tests/extension-registration.test.mjs`
   (`extension registers AutoTalk commands`)
+- [x] Per-session pause: `/autotalk:pause` suspends sending while keeping the interval, delivery
+  mode and editor buffer, and `/autotalk:resume` restarts from a fresh 2s idle window. Pause is
+  session-scoped (never written to `settings.json`, cleared by `/autotalk:off` and
+  `session_start`), and the footer reads `AutoTalk paused` — `extensions/index.ts`
+  (`paused`, `pause`, `resume`, tick gate), `tests/extension-registration.test.mjs`
+  (`/autotalk:pause stops sends ...`, `/autotalk:resume restarts the timers from a fresh idle
+  window`, `pause and resume report the existing state instead of erroring`, `pause does not
+  survive /autotalk:off or a new session`)
 - [x] CI with TypeScript typecheck, unit tests, the Pi SDK smoke and `npm pack --dry-run` —
   `package.json` (`ci` script), `.github/workflows/ci.yml`
 - [x] Version-bump PR guard: a bumped version must be semver-increasing, carry a matching
@@ -73,9 +81,6 @@ Every item below is on `main` and names the file or test that proves it.
 - [ ] **AutoTalk indicator**: Show "AutoTalk is ON" in a more visible widget (e.g., editor
   header or footer badge) rather than only the status line. Not implemented — `extensions/index.ts`
   only calls `ctx.ui.setStatus("autotalk", ...)`; there is no widget call.
-- [ ] **Per-session pause**: Add `/autotalk:pause` to temporarily suspend sending without
-  disabling completely (resume with `/autotalk:resume`). Not implemented — only
-  `/autotalk:on`, `:off`, `:mode` and `:settings` are registered.
 - [ ] **Send confirmation**: Optionally show a quick confirmation dialog before sending the
   editor text (opt-in, off by default). Not implemented — nothing in `extensions/index.ts`
   prompts before a send.
