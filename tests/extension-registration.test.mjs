@@ -25,6 +25,7 @@ test("extension registers AutoTalk commands", () => {
   assert.deepEqual(
     commands.map(([name]) => name).sort(),
     [
+      "autotalk:confirm",
       "autotalk:mode",
       "autotalk:off",
       "autotalk:on",
@@ -518,7 +519,7 @@ test("settings commands persist and reflect updates without changing timer behav
         "utf8",
       ),
     );
-    assert.deepEqual(settings, { intervalSec: 15, deliveryMode: "followUp" });
+    assert.deepEqual(settings, { intervalSec: 15, deliveryMode: "followUp", confirmBeforeSend: false });
     await commands.get("autotalk:off")("", ctx);
   } finally {
     Date.now = originalNow;
@@ -530,6 +531,170 @@ test("settings commands persist and reflect updates without changing timer behav
     else process.env.USERPROFILE = originalUserProfile;
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("the opt-in send confirmation asks once per tick and sends only on confirm", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000 });
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsPath = join(home, ".pi", "agent", "extensions", "autotalk", "settings.json");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  t.after(async () => {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const commands = new Map();
+  const sentMessages = [];
+  const confirmCalls = [];
+  const notifications = [];
+  const statuses = [];
+  let editorText = "memo";
+  let answer = false;
+
+  registerAutoTalk({
+    on() {},
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage: (...args) => sentMessages.push(args),
+  });
+
+  const ctx = {
+    hasUI: true,
+    isIdle: () => true,
+    ui: {
+      getEditorText: () => editorText,
+      setEditorText(text) {
+        editorText = text;
+      },
+      setStatus: (_key, status) => statuses.push(status),
+      theme: { fg: (_color, text) => text },
+      confirm: async (title, message) => {
+        confirmCalls.push([title, message]);
+        return answer;
+      },
+      notify: (...args) => notifications.push(args),
+    },
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  await commands.get("autotalk:on")("", ctx);
+
+  // Off by default: the due send runs with no dialog, exactly as before the setting existed.
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.deepEqual(confirmCalls, []);
+  assert.equal(sentMessages.length, 1);
+  assert.equal(editorText, "");
+
+  // Opting in persists the setting and leaves the interval and mode in effect.
+  await commands.get("autotalk:confirm")("", ctx);
+  assert.deepEqual(notifications, [["AutoTalk asks before each memo send.", "info"]]);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+    intervalSec: 10,
+    deliveryMode: "followUp",
+    confirmBeforeSend: true,
+  });
+  assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+
+  // Cancel: nothing is sent, the editor keeps the draft and no follow-up is armed.
+  // The watcher poll observes the draft first, so the due tick is judged on the idle window.
+  editorText = "half typed\nthought";
+  answer = false;
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(9_750);
+  await settle();
+  assert.deepEqual(confirmCalls, [["Send this AutoTalk memo?", "half typed thought"]]);
+  assert.equal(sentMessages.length, 1);
+  assert.equal(editorText, "half typed\nthought");
+
+  // The next interval asks again, and confirming runs the unchanged send path.
+  answer = true;
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.equal(confirmCalls.length, 2);
+  assert.equal(sentMessages.length, 2);
+  assert.deepEqual(sentMessages[1], [formatThoughtMemo("half typed\nthought")]);
+  assert.equal(editorText, "");
+
+  // The empty-editor continuation is a fixed message, so it is never confirmed.
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.equal(confirmCalls.length, 2);
+  assert.deepEqual(sentMessages[2], [formatEmptyPrompt()]);
+
+  await commands.get("autotalk:off")("", ctx);
+});
+
+test("a failed /autotalk:confirm save keeps the active send path unchanged", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000 });
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  t.after(async () => {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  // A directory at the settings file path makes the write fail without permission tricks.
+  await mkdir(join(home, ".pi", "agent", "extensions", "autotalk", "settings.json"), {
+    recursive: true,
+  });
+
+  const commands = new Map();
+  const notifications = [];
+  const sentMessages = [];
+  let confirmCalls = 0;
+  let editorText = "memo";
+  registerAutoTalk({
+    on() {},
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage: (...args) => sentMessages.push(args),
+  });
+
+  const ctx = {
+    hasUI: true,
+    isIdle: () => true,
+    ui: {
+      getEditorText: () => editorText,
+      setEditorText(text) {
+        editorText = text;
+      },
+      setStatus() {},
+      theme: { fg: (_color, text) => text },
+      confirm: async () => {
+        confirmCalls++;
+        return true;
+      },
+      notify: (...args) => notifications.push(args),
+    },
+  };
+
+  await commands.get("autotalk:confirm")("", ctx);
+  assert.deepEqual(notifications, [
+    ["Could not save AutoTalk settings. No changes applied.", "warning"],
+  ]);
+
+  await commands.get("autotalk:on")("", ctx);
+  t.mock.timers.tick(10_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(confirmCalls, 0);
+  assert.equal(sentMessages.length, 1);
+  assert.equal(editorText, "");
+  await commands.get("autotalk:off")("", ctx);
 });
 
 test("a failed settings save preserves the active timer, delivery mode, and footer", async (t) => {
@@ -960,6 +1125,7 @@ test("/autotalk:on without UI warns, starts no timer, and leaves the footer unse
 for (const [command, label] of [
   ["autotalk:mode", "/autotalk:mode"],
   ["autotalk:settings", "/autotalk:settings"],
+  ["autotalk:confirm", "/autotalk:confirm"],
 ]) {
   test(`${label} without UI warns without prompting and creates no settings file`, async () => {
     const originalSetInterval = globalThis.setInterval;
