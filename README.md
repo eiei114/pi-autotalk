@@ -46,6 +46,7 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 | `/autotalk:pause` | Suspend sending while keeping the interval, delivery mode and editor buffer. |
 | `/autotalk:resume` | Resume sending after a pause, starting from a fresh 2s idle window. |
 | `/autotalk:mode` | Select busy-agent delivery mode: `followUp` or `steer`. |
+| `/autotalk:confirm` | Toggle the confirmation that asks before each memo send (off by default). |
 | `/autotalk:settings` | Configure interval seconds and delivery mode. |
 
 ## Behavior details
@@ -80,6 +81,16 @@ The editor is empty. From the conversation so far, ask one question to think abo
 ```
 
 After that prompt, AutoTalk waits for another memo before sending a new continuation. Turning AutoTalk off and back on discards any pending continuation.
+
+### Send confirmation
+
+Asking before a send is opt-in and off by default: `/autotalk:confirm` toggles `confirmBeforeSend`
+and writes it to `settings.json`, leaving the interval, the delivery mode and the running timers
+in place. With it on, each due send opens `Send this AutoTalk memo?` with the first 80 characters
+of the memo (newlines collapsed to spaces) and sends only when you confirm. Cancelling sends
+nothing: the editor text, the pending follow-up state and the timers are untouched, and the next
+interval asks again. The empty-editor continuation prompt is a fixed message, not your text, so it
+is never confirmed. Turning the setting off restores the dialog-free send path exactly.
 
 ### Busy-agent delivery modes
 
@@ -122,7 +133,7 @@ Unless explicitly requested, do not edit files, run commands, or send external m
 
 ## Settings persistence
 
-AutoTalk persists interval and delivery mode globally at:
+AutoTalk persists interval, delivery mode and the send-confirmation toggle globally at:
 
 ```text
 ~/.pi/agent/extensions/autotalk/settings.json
@@ -133,7 +144,8 @@ Example:
 ```json
 {
   "intervalSec": 10,
-  "deliveryMode": "followUp"
+  "deliveryMode": "followUp",
+  "confirmBeforeSend": false
 }
 ```
 
@@ -221,6 +233,7 @@ Useful commands:
 ```text
 /autotalk:settings
 /autotalk:mode
+/autotalk:confirm
 /autotalk:pause
 /autotalk:resume
 /autotalk:off

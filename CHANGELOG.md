@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0 - 2026-12-08
+
+### Added
+
+- Opt-in send confirmation: the new `confirmBeforeSend` setting (default `false`) makes a due send
+  ask `ctx.ui.confirm("Send this AutoTalk memo?", <preview>)` before anything is sent. The preview
+  is the first 80 characters of the memo with newlines collapsed to spaces. Confirming runs the
+  existing send path unchanged; cancelling sends nothing, keeps the editor text and the pending
+  follow-up state, and lets the next interval ask again.
+- `/autotalk:confirm` toggles `confirmBeforeSend` and persists it to
+  `~/.pi/agent/extensions/autotalk/settings.json` without touching the interval, the delivery mode
+  or the running timers. A failed save keeps the active value and reports the existing warning.
+- The empty-editor continuation prompt is fixed text, not a memo, so it is never confirmed.
+- `formatMemoPreview` in `lib/autotalk.ts` builds the single-line preview;
+  `tests/autotalk.test.mjs` and `tests/extension-registration.test.mjs` cover the default, the
+  malformed persisted value, confirm, cancel and the empty-prompt exception. README documents the
+  setting, the default and the new command, and `ROADMAP.md` marks the item done.
+
 ## 0.2.0 - 2026-12-08
 
 ### Added

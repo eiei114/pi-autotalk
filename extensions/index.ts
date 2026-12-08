@@ -7,6 +7,7 @@ import {
   DEFAULT_SETTINGS,
   DELIVERY_MODE_OPTIONS,
   formatEmptyPrompt,
+  formatMemoPreview,
   formatThoughtMemo,
   IDLE_BEFORE_SEND_MS,
   isDeliveryMode,
@@ -129,6 +130,18 @@ export default function (pi: ExtensionAPI) {
 
     try {
       sending = true;
+
+      // The confirmation belongs to this tick only: a cancellation returns before the send, the
+      // editor clear and the pending follow-up, so the memo stays in the editor and the next
+      // interval asks again. The empty-editor continuation is never confirmed.
+      if (settings.confirmBeforeSend) {
+        const confirmed = await ctx.ui.confirm(
+          "Send this AutoTalk memo?",
+          formatMemoPreview(textToSend),
+        );
+        if (!confirmed) return;
+      }
+
       if (!trySendUserMessage(ctx, formatThoughtMemo(textToSend))) return;
       emptyFollowUpPending = true;
 
@@ -157,22 +170,27 @@ export default function (pi: ExtensionAPI) {
     return isDeliveryMode(choice) ? choice : undefined;
   }
 
-  /** Saves settings, optionally restarts active timers, and refreshes the footer. */
+  /**
+   * Saves settings, optionally restarts active timers, and refreshes the footer.
+   * Returns true only when the settings were persisted and applied; a failed save keeps the active
+   * settings exactly as they were.
+   */
   async function applySettings(
     nextSettings: AutoTalkSettings,
     ctx: ExtensionCommandContext,
     restartTimers = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       await saveSettings(nextSettings);
     } catch {
       ctx.ui.notify("Could not save AutoTalk settings. No changes applied.", "warning");
-      return;
+      return false;
     }
 
     settings = nextSettings;
     if (restartTimers && enabled) startTimers(ctx);
     updateStatus(ctx);
+    return true;
   }
 
   function enable(ctx: ExtensionCommandContext): void {
@@ -228,6 +246,21 @@ export default function (pi: ExtensionAPI) {
     await applySettings({ ...settings, deliveryMode }, ctx);
   }
 
+  /** Toggles the opt-in send confirmation, keeping the interval, mode and timers in effect. */
+  async function toggleConfirmBeforeSend(ctx: ExtensionCommandContext): Promise<void> {
+    if (!requireUi(ctx)) return;
+
+    const confirmBeforeSend = !settings.confirmBeforeSend;
+    if (!(await applySettings({ ...settings, confirmBeforeSend }, ctx))) return;
+
+    ctx.ui.notify(
+      confirmBeforeSend
+        ? "AutoTalk asks before each memo send."
+        : "AutoTalk sends without asking.",
+      "info",
+    );
+  }
+
   async function openSettings(ctx: ExtensionCommandContext): Promise<void> {
     if (!requireUi(ctx)) return;
 
@@ -246,7 +279,7 @@ export default function (pi: ExtensionAPI) {
     const deliveryMode = await promptDeliveryMode(ctx);
     if (!deliveryMode) return;
 
-    await applySettings({ intervalSec, deliveryMode }, ctx, true);
+    await applySettings({ intervalSec, deliveryMode, confirmBeforeSend: settings.confirmBeforeSend }, ctx, true);
   }
 
   pi.on("session_start", async (_event, ctx) => {
@@ -316,6 +349,13 @@ export default function (pi: ExtensionAPI) {
     description: "Configure AutoTalk interval and delivery mode",
     handler: async (_args, ctx) => {
       await openSettings(ctx);
+    },
+  });
+
+  pi.registerCommand("autotalk:confirm", {
+    description: "Toggle the confirmation before each AutoTalk memo send",
+    handler: async (_args, ctx) => {
+      await toggleConfirmBeforeSend(ctx);
     },
   });
 }

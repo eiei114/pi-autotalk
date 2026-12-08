@@ -81,9 +81,11 @@ Every item below is on `main` and names the file or test that proves it.
 - [ ] **AutoTalk indicator**: Show "AutoTalk is ON" in a more visible widget (e.g., editor
   header or footer badge) rather than only the status line. Not implemented — `extensions/index.ts`
   only calls `ctx.ui.setStatus("autotalk", ...)`; there is no widget call.
-- [ ] **Send confirmation**: Optionally show a quick confirmation dialog before sending the
-  editor text (opt-in, off by default). Not implemented — nothing in `extensions/index.ts`
-  prompts before a send.
+- [x] **Send confirmation**: `/autotalk:confirm` toggles the opt-in `confirmBeforeSend` setting
+  (off by default), and a due send then asks before sending with a newlines-collapsed preview of
+  the first 80 characters — `lib/autotalk.ts` (`confirmBeforeSend`, `formatMemoPreview`),
+  `extensions/index.ts` (`tick`, `toggleConfirmBeforeSend`). Cancelling sends nothing; the
+  empty-editor continuation is never confirmed.
 
 ## Medium-term
 

@@ -11,6 +11,8 @@ export const AUTOTALK_PREFIX = "[AutoTalk]";
 export interface AutoTalkSettings {
   intervalSec: number;
   deliveryMode: DeliveryMode;
+  /** Ask for a confirmation before a timed send; off by default so nothing changes until opted in. */
+  confirmBeforeSend: boolean;
 }
 
 export const DEFAULT_INTERVAL_SEC = 10;
@@ -22,7 +24,11 @@ export const WATCH_EDITOR_MS = 250;
 export const DEFAULT_SETTINGS: AutoTalkSettings = {
   intervalSec: DEFAULT_INTERVAL_SEC,
   deliveryMode: "followUp",
+  confirmBeforeSend: false,
 };
+
+/** Longest preview the send confirmation dialog shows for one memo. */
+export const MEMO_PREVIEW_MAX_LENGTH = 80;
 
 /** Path to the global AutoTalk settings JSON file under `~/.pi`. */
 export function getSettingsPath(): string {
@@ -71,7 +77,11 @@ export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsRep
     };
   }
 
-  const candidate = value as { intervalSec?: unknown; deliveryMode?: unknown };
+  const candidate = value as {
+    intervalSec?: unknown;
+    deliveryMode?: unknown;
+    confirmBeforeSend?: unknown;
+  };
   const warnings: string[] = [];
 
   const intervalSec = normalizeInterval(candidate.intervalSec);
@@ -93,10 +103,23 @@ export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsRep
     );
   }
 
+  const confirmBeforeSend =
+    typeof candidate.confirmBeforeSend === "boolean"
+      ? candidate.confirmBeforeSend
+      : DEFAULT_SETTINGS.confirmBeforeSend;
+  if (typeof candidate.confirmBeforeSend !== "boolean" && "confirmBeforeSend" in candidate) {
+    warnings.push(
+      `confirmBeforeSend: expected true or false, ` +
+        `got ${formatRejectedValue(candidate.confirmBeforeSend)}; ` +
+        `using ${DEFAULT_SETTINGS.confirmBeforeSend}`,
+    );
+  }
+
   return {
     settings: {
       intervalSec: intervalSec ?? DEFAULT_SETTINGS.intervalSec,
       deliveryMode,
+      confirmBeforeSend,
     },
     warnings,
   };
@@ -221,6 +244,16 @@ Unless explicitly requested, do not edit files, run commands, or send external m
 
 --- Thought memo ---
 ${text}`);
+}
+
+/**
+ * Collapses editor text into the one-line preview the send confirmation shows.
+ * Newlines become single spaces and anything past `MEMO_PREVIEW_MAX_LENGTH` is dropped, so a
+ * multi-line draft still fits one dialog line and cannot push the confirm buttons off screen.
+ */
+export function formatMemoPreview(text: string): string {
+  const singleLine = text.replace(/\s*\r?\n\s*/g, " ").trim();
+  return singleLine.slice(0, MEMO_PREVIEW_MAX_LENGTH);
 }
 
 /** Returns the one-shot empty-editor continuation prompt. */
