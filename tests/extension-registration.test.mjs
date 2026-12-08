@@ -24,7 +24,14 @@ test("extension registers AutoTalk commands", () => {
 
   assert.deepEqual(
     commands.map(([name]) => name).sort(),
-    ["autotalk:mode", "autotalk:off", "autotalk:on", "autotalk:settings"],
+    [
+      "autotalk:mode",
+      "autotalk:off",
+      "autotalk:on",
+      "autotalk:pause",
+      "autotalk:resume",
+      "autotalk:settings",
+    ],
   );
   assert.deepEqual(
     events.map(([event]) => event).sort(),
@@ -1079,6 +1086,368 @@ test("/autotalk:off without UI stops the active timers and does not throw", asyn
     await commands.get("autotalk:off")("", ctx);
     assert.equal(timers.length, 2);
     assert.equal(clearedTimers.length, activeTimers.length);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("/autotalk:pause stops sends and keeps the interval, mode, editor buffer and settings file", async () => {
+  const originalNow = Date.now;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+  const settingsPath = join(settingsDir, "settings.json");
+  // Settings that already exist on disk: a pause must leave these bytes untouched.
+  const seededSettings = `{\n  "intervalSec": 25,\n  "deliveryMode": "steer"\n}\n`;
+  let now = 1_000;
+  let editorText = "memo typed before the pause";
+  let editorReads = 0;
+  const timers = [];
+  const clearedTimers = [];
+  const commands = new Map();
+  const sessionStartHandlers = [];
+  const statuses = [];
+  const notifications = [];
+  const sentMessages = [];
+
+  await mkdir(settingsDir, { recursive: true });
+  await writeFile(settingsPath, seededSettings, "utf8");
+  Date.now = () => now;
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on(event, handler) {
+        if (event === "session_start") sessionStartHandlers.push(handler);
+      },
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage: (...args) => sentMessages.push(args),
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText() {
+          editorReads++;
+          return editorText;
+        },
+        setEditorText(text) {
+          editorText = text;
+        },
+        setStatus: (_key, status) => statuses.push(status),
+        theme: { fg: (_color, text) => text },
+        notify: (...args) => notifications.push(args),
+      },
+    };
+
+    for (const handler of sessionStartHandlers) await handler({}, ctx);
+    await commands.get("autotalk:on")("", ctx);
+    // The disabled session start renders no footer, then the enabled line reflects the file.
+    assert.deepEqual(statuses, [undefined, "AutoTalk on 25s steer"]);
+    const tickTimer = timers.find((timer) => timer.delay === 25_000);
+    assert.ok(tickTimer);
+
+    editorReads = 0;
+    now += 2_001;
+    await commands.get("autotalk:pause")("", ctx);
+
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+    assert.deepEqual(notifications, []);
+    // The timers that were already armed keep running: pause arms and clears nothing.
+    assert.deepEqual(clearedTimers, []);
+    assert.equal(timers.length, 2);
+
+    tickTimer.callback();
+    assert.deepEqual(sentMessages, []);
+    // A paused tick returns before reading the editor, so the buffer stays exactly as typed.
+    assert.equal(editorReads, 0);
+    assert.equal(editorText, "memo typed before the pause");
+    // Pause is session-scoped state: the settings file is neither rewritten nor recreated.
+    assert.equal(await readFile(settingsPath, "utf8"), seededSettings);
+    assert.deepEqual(await readdir(settingsDir), ["settings.json"]);
+  } finally {
+    Date.now = originalNow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("/autotalk:resume restarts the timers from a fresh idle window", async () => {
+  const originalNow = Date.now;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  let now = 1_000;
+  let editorText = "memo typed before the pause";
+  const timers = [];
+  const clearedTimers = [];
+  const commands = new Map();
+  const statuses = [];
+  const sentMessages = [];
+
+  Date.now = () => now;
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on() {},
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage: (...args) => sentMessages.push(args),
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => editorText,
+        setEditorText(text) {
+          editorText = text;
+        },
+        setStatus: (_key, status) => statuses.push(status),
+        theme: { fg: (_color, text) => text },
+        notify() {},
+      },
+    };
+
+    await commands.get("autotalk:on")("", ctx);
+    const pausedTick = timers.find((timer) => timer.delay === 10_000);
+    assert.ok(pausedTick);
+    const armedTimers = timers.slice();
+
+    now += 2_001;
+    await commands.get("autotalk:pause")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+    pausedTick.callback();
+    assert.deepEqual(sentMessages, []);
+
+    editorText = "memo typed during the pause";
+    now += 4_000;
+    await commands.get("autotalk:resume")("", ctx);
+
+    // The footer returns to the interval/mode line the pause had replaced.
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+    // Resume replaces both timers instead of leaving the paused pair armed.
+    assert.deepEqual(clearedTimers.map(({ delay }) => delay), [10_000, 250]);
+    for (const timer of clearedTimers) assert.ok(armedTimers.includes(timer));
+    const resumedTimers = timers.slice(-2);
+    assert.deepEqual(resumedTimers.map(({ delay }) => delay), [250, 10_000]);
+
+    const resumedTick = resumedTimers[1];
+    // A tick inside the idle window no longer fires immediately after a resume.
+    now += 1_000;
+    resumedTick.callback();
+    assert.deepEqual(sentMessages, []);
+
+    // The memo queued during the pause leaves once a fresh 2s idle window has elapsed.
+    now += 1_001;
+    resumedTick.callback();
+    // The idle delivery mode survived the pause: an idle host gets the plain one-argument send.
+    assert.deepEqual(sentMessages, [[formatThoughtMemo("memo typed during the pause")]]);
+    assert.equal(editorText, "");
+
+    await commands.get("autotalk:off")("", ctx);
+  } finally {
+    Date.now = originalNow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("pause and resume report the existing state instead of erroring", async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const timers = [];
+  const clearedTimers = [];
+  const commands = new Map();
+  const statuses = [];
+  const notifications = [];
+
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on() {},
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage() {},
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => "",
+        setEditorText() {},
+        setStatus: (_key, status) => statuses.push(status),
+        theme: { fg: (_color, text) => text },
+        notify: (...args) => notifications.push(args),
+      },
+    };
+
+    // Resume before AutoTalk was ever started is a no-op, not a throw.
+    await commands.get("autotalk:resume")("", ctx);
+    assert.deepEqual(notifications, [["AutoTalk is not paused.", "info"]]);
+    assert.deepEqual(timers, []);
+    assert.deepEqual(statuses, []);
+
+    await commands.get("autotalk:on")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+    await commands.get("autotalk:pause")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+
+    const afterPause = { timers: timers.length, cleared: clearedTimers.length, statuses: statuses.length };
+    await commands.get("autotalk:pause")("", ctx);
+    assert.deepEqual(notifications.at(-1), ["AutoTalk is already paused.", "info"]);
+    assert.equal(timers.length, afterPause.timers);
+    assert.equal(clearedTimers.length, afterPause.cleared);
+    assert.equal(statuses.length, afterPause.statuses);
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+
+    await commands.get("autotalk:resume")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+    const afterResume = { timers: timers.length, statuses: statuses.length };
+    await commands.get("autotalk:resume")("", ctx);
+    assert.deepEqual(notifications.at(-1), ["AutoTalk is not paused.", "info"]);
+    assert.equal(timers.length, afterResume.timers);
+    assert.equal(statuses.length, afterResume.statuses);
+
+    // Pause means nothing while AutoTalk is off: say so and change no state.
+    await commands.get("autotalk:off")("", ctx);
+    const afterOff = { timers: timers.length, statuses: statuses.length };
+    await commands.get("autotalk:pause")("", ctx);
+    assert.deepEqual(notifications.at(-1), ["AutoTalk is off. Use /autotalk:on to start it.", "info"]);
+    assert.equal(timers.length, afterOff.timers);
+    assert.equal(statuses.length, afterOff.statuses);
+    assert.equal(statuses.at(-1), undefined);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("pause does not survive /autotalk:off or a new session", async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const timers = [];
+  const commands = new Map();
+  const sessionStartHandlers = [];
+  const sessionShutdownHandlers = [];
+  const statuses = [];
+
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = () => {};
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+
+  try {
+    registerAutoTalk({
+      on(event, handler) {
+        if (event === "session_start") sessionStartHandlers.push(handler);
+        if (event === "session_shutdown") sessionShutdownHandlers.push(handler);
+      },
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage() {},
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => "",
+        setEditorText() {},
+        setStatus: (_key, status) => statuses.push(status),
+        theme: { fg: (_color, text) => text },
+        notify() {},
+      },
+    };
+
+    for (const handler of sessionStartHandlers) await handler({}, ctx);
+    await commands.get("autotalk:on")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+
+    await commands.get("autotalk:pause")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+    // Off clears the pause together with the timers, so the next on is an unpaused start.
+    await commands.get("autotalk:off")("", ctx);
+    assert.equal(statuses.at(-1), undefined);
+    await commands.get("autotalk:on")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+
+    // Shutdown and the following session start both begin unpaused as well.
+    await commands.get("autotalk:pause")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+    for (const handler of sessionShutdownHandlers) await handler({}, ctx);
+    for (const handler of sessionStartHandlers) await handler({}, ctx);
+    assert.equal(statuses.at(-1), undefined);
+    await commands.get("autotalk:on")("", ctx);
+    assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+
+    await commands.get("autotalk:off")("", ctx);
   } finally {
     globalThis.setInterval = originalSetInterval;
     globalThis.clearInterval = originalClearInterval;
