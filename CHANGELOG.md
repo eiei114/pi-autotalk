@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.0 - 2026-12-09
+
+### Added
+
+- Minimum word count: the new `minWords` setting (default `1`, allowed range `1`-`50`) skips
+  trivial editor fragments. A due tick whose memo has fewer whitespace-separated words than the
+  threshold returns before sending, clearing the editor or arming the empty-editor continuation, so
+  a one-word scrap simply waits in the editor until you have written more. The default `1` keeps
+  the previous behaviour, where any non-empty non-slash editor text was sent.
+- `countWords` and `normalizeMinWords` in `lib/autotalk.ts` measure the threshold and validate the
+  persisted value. `normalizeMinWords` mirrors `normalizeInterval`: integers in range, plain
+  decimal digit strings from the settings prompt, and anything else falls back to `1` with one
+  warning line naming the field, the value that was read and the fallback.
+- `/autotalk:settings` now asks for the minimum words after the interval and the delivery mode,
+  showing the range in the prompt and keeping the previous settings when the answer is out of
+  range. `/autotalk:mode` is unchanged.
+- A settings file written by 0.1.16 (only `intervalSec` and `deliveryMode`) or by 0.3.0 (no
+  `minWords`) still loads: a missing key takes its documented default instead of being reported as
+  invalid.
+- `tests/autotalk.test.mjs` covers the default, malformed and out-of-range values, `countWords` and
+  the older settings file; `tests/extension-registration.test.mjs` covers a below-threshold tick
+  that sends nothing and leaves the editor untouched, an at-threshold send, the ungated
+  empty-editor continuation and an out-of-range settings answer that saves nothing. README
+  documents the setting, its range and the skipping rules, and `ROADMAP.md` marks the item done.
+
 ## 0.3.0 - 2026-12-08
 
 ### Added

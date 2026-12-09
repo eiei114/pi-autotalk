@@ -47,7 +47,7 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 | `/autotalk:resume` | Resume sending after a pause, starting from a fresh 2s idle window. |
 | `/autotalk:mode` | Select busy-agent delivery mode: `followUp` or `steer`. |
 | `/autotalk:confirm` | Toggle the confirmation that asks before each memo send (off by default). |
-| `/autotalk:settings` | Configure interval seconds and delivery mode. |
+| `/autotalk:settings` | Configure interval seconds, delivery mode and minimum words. |
 
 ## Behavior details
 
@@ -66,6 +66,24 @@ AutoTalk skips a tick if the editor changed within the last 2 seconds. This avoi
 ### Slash-command guard
 
 If the editor starts with `/`, AutoTalk pauses for that tick and does not clear the editor. This prevents commands like `/autotalk:off`, `/reload`, or `/model` from being auto-sent as thought memos.
+
+### Minimum words
+
+A one-word fragment left in the editor is a draft, not a memo. `minWords` sets how many
+whitespace-separated words a due memo needs before AutoTalk sends it:
+
+- Default: `1`, which keeps the original behaviour (any non-empty editor text is sent).
+- Allowed range: `1` to `50` words.
+- Words are counted on the trimmed editor text, separated by any whitespace (spaces, tabs,
+  newlines), so a two-line note counts as its words, not its lines.
+
+Below the threshold, a due tick returns before doing anything: nothing is sent, the editor keeps
+the fragment and no empty-editor continuation is armed. The text is reconsidered on the next
+interval, so a single stray character simply waits until you have written more. The empty-editor
+continuation prompt carries no memo text and is not gated by `minWords`.
+
+`/autotalk:settings` asks for the minimum words together with the interval and the delivery mode,
+and accepts only plain decimal digits in the range, exactly like the interval prompt.
 
 ### Safe clearing
 
@@ -133,7 +151,8 @@ Unless explicitly requested, do not edit files, run commands, or send external m
 
 ## Settings persistence
 
-AutoTalk persists interval, delivery mode and the send-confirmation toggle globally at:
+AutoTalk persists the interval, the delivery mode, the send-confirmation toggle and the minimum
+word count globally at:
 
 ```text
 ~/.pi/agent/extensions/autotalk/settings.json
@@ -145,9 +164,13 @@ Example:
 {
   "intervalSec": 10,
   "deliveryMode": "followUp",
-  "confirmBeforeSend": false
+  "confirmBeforeSend": false,
+  "minWords": 1
 }
 ```
+
+A file written by an older version (no `minWords`, and before that no `confirmBeforeSend`) still
+loads: each missing key takes its documented default instead of being reported as invalid.
 
 The enabled/disabled state is **never persisted**. Every Pi session starts with AutoTalk off, and
 the pause is never persisted either: `/autotalk:pause` does not write this file, and every session
@@ -296,6 +319,7 @@ Safety choices in the MVP:
 - requires explicit `/autotalk:on`;
 - never persists enabled state or the pause;
 - skips a tick while the editor begins with `/`;
+- skips a memo shorter than the configured `minWords` (default `1`);
 - does not clear the editor if new text appeared during send;
 - frames messages as thought memos, not direct execution requests;
 - asks the agent not to edit files, run commands, or send external requests unless explicitly requested.

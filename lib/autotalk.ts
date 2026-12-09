@@ -13,11 +13,19 @@ export interface AutoTalkSettings {
   deliveryMode: DeliveryMode;
   /** Ask for a confirmation before a timed send; off by default so nothing changes until opted in. */
   confirmBeforeSend: boolean;
+  /**
+   * Smallest number of whitespace-separated words a due memo needs before it is sent.
+   * `1` (the default) keeps the original behaviour: any non-empty editor text is sent.
+   */
+  minWords: number;
 }
 
 export const DEFAULT_INTERVAL_SEC = 10;
 export const MIN_INTERVAL_SEC = 5;
 export const MAX_INTERVAL_SEC = 120;
+export const DEFAULT_MIN_WORDS = 1;
+export const MIN_WORDS = 1;
+export const MAX_WORDS = 50;
 export const IDLE_BEFORE_SEND_MS = 2_000;
 export const WATCH_EDITOR_MS = 250;
 
@@ -25,6 +33,7 @@ export const DEFAULT_SETTINGS: AutoTalkSettings = {
   intervalSec: DEFAULT_INTERVAL_SEC,
   deliveryMode: "followUp",
   confirmBeforeSend: false,
+  minWords: DEFAULT_MIN_WORDS,
 };
 
 /** Longest preview the send confirmation dialog shows for one memo. */
@@ -81,6 +90,7 @@ export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsRep
     intervalSec?: unknown;
     deliveryMode?: unknown;
     confirmBeforeSend?: unknown;
+    minWords?: unknown;
   };
   const warnings: string[] = [];
 
@@ -115,11 +125,20 @@ export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsRep
     );
   }
 
+  const minWords = normalizeMinWords(candidate.minWords);
+  if (minWords === undefined && "minWords" in candidate) {
+    warnings.push(
+      `minWords: expected an integer from ${MIN_WORDS} to ${MAX_WORDS} words, ` +
+        `got ${formatRejectedValue(candidate.minWords)}; using ${DEFAULT_SETTINGS.minWords}`,
+    );
+  }
+
   return {
     settings: {
       intervalSec: intervalSec ?? DEFAULT_SETTINGS.intervalSec,
       deliveryMode,
       confirmBeforeSend,
+      minWords: minWords ?? DEFAULT_SETTINGS.minWords,
     },
     warnings,
   };
@@ -143,6 +162,33 @@ export function normalizeInterval(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isInteger(value)) return undefined;
   if (value < MIN_INTERVAL_SEC || value > MAX_INTERVAL_SEC) return undefined;
   return value;
+}
+
+/**
+ * Parses a minimum word count; returns `undefined` when out of range or invalid.
+ * It reads string input exactly like `normalizeInterval`, so the settings prompt accepts only
+ * plain decimal digits and a persisted value must survive the same range check.
+ */
+export function normalizeMinWords(value: unknown): number | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!DECIMAL_INTEGER_PATTERN.test(trimmed)) return undefined;
+    return normalizeMinWords(Number(trimmed));
+  }
+
+  if (typeof value !== "number" || !Number.isInteger(value)) return undefined;
+  if (value < MIN_WORDS || value > MAX_WORDS) return undefined;
+  return value;
+}
+
+/**
+ * Counts whitespace-separated words in editor text, the unit `minWords` is measured in.
+ * Text that is empty or only whitespace counts as `0`, so a blank buffer is never above a
+ * threshold of `1`.
+ */
+export function countWords(text: string): number {
+  const trimmed = text.trim();
+  return trimmed === "" ? 0 : trimmed.split(/\s+/).length;
 }
 
 /** Loads settings from disk, falling back to defaults when the file is missing or invalid. */
