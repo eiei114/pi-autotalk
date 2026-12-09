@@ -55,6 +55,7 @@ test("normalizeInterval keeps accepting real numbers from persisted settings", (
     intervalSec: 20,
     deliveryMode: "followUp",
     confirmBeforeSend: false,
+    minWords: 1,
   });
 });
 
@@ -63,11 +64,13 @@ test("normalizeSettings falls back for invalid values", () => {
     intervalSec: 30,
     deliveryMode: "steer",
     confirmBeforeSend: false,
+    minWords: 1,
   });
   assert.deepEqual(autotalk.normalizeSettings({ intervalSec: 2, deliveryMode: "bad" }), {
     intervalSec: autotalk.DEFAULT_INTERVAL_SEC,
     deliveryMode: "followUp",
     confirmBeforeSend: false,
+    minWords: 1,
   });
 });
 
@@ -89,6 +92,57 @@ test("confirmBeforeSend defaults to false and only a real boolean turns it on", 
   ]);
   // An absent key is the documented default, not a rejected value.
   assert.deepEqual(autotalk.normalizeSettingsWithReport({}).warnings, []);
+});
+
+test("minWords defaults to 1 and only an integer in range is accepted", () => {
+  assert.equal(autotalk.DEFAULT_SETTINGS.minWords, 1);
+  assert.equal(autotalk.DEFAULT_MIN_WORDS, 1);
+  assert.equal(autotalk.MIN_WORDS, 1);
+  assert.equal(autotalk.MAX_WORDS, 50);
+
+  // Absent is the documented default, so a settings file from before the setting still works.
+  assert.equal(autotalk.normalizeSettings({}).minWords, 1);
+
+  for (const value of [1, 2, 50]) {
+    assert.equal(autotalk.normalizeMinWords(value), value);
+    assert.equal(autotalk.normalizeSettings({ minWords: value }).minWords, value);
+  }
+  // Plain decimal digit strings are accepted, exactly like the interval prompt.
+  for (const [value, expected] of [
+    ["1", 1],
+    ["3", 3],
+    ["50", 50],
+    [" 4 ", 4],
+    ["007", 7],
+  ]) {
+    assert.equal(autotalk.normalizeMinWords(value), expected, `${JSON.stringify(value)} in range`);
+  }
+
+  // Out of range, non-integer and non-decimal forms fall back to the default instead of throwing.
+  for (const value of [0, 51, -1, 2.5, "0", "51", "0x10", "1e1", "+2", "2.0", "abc", "", " "]) {
+    assert.equal(autotalk.normalizeMinWords(value), undefined, `${JSON.stringify(value)} invalid`);
+    assert.equal(autotalk.normalizeSettings({ minWords: value }).minWords, 1);
+  }
+  for (const value of [null, true, [], {}]) {
+    assert.equal(autotalk.normalizeMinWords(value), undefined);
+    assert.equal(autotalk.normalizeSettings({ minWords: value }).minWords, 1);
+  }
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ minWords: 0 }).warnings, [
+    "minWords: expected an integer from 1 to 50 words, got 0; using 1",
+  ]);
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ minWords: "many" }).warnings, [
+    'minWords: expected an integer from 1 to 50 words, got "many"; using 1',
+  ]);
+});
+
+test("countWords counts whitespace-separated words of the trimmed memo", () => {
+  assert.equal(autotalk.countWords(""), 0);
+  assert.equal(autotalk.countWords("   \n\t "), 0);
+  assert.equal(autotalk.countWords("one"), 1);
+  assert.equal(autotalk.countWords("  one  "), 1);
+  assert.equal(autotalk.countWords("one two"), 2);
+  assert.equal(autotalk.countWords("one\ttwo\r\nthree"), 3);
+  assert.equal(autotalk.countWords("日本語のメモ です"), 2);
 });
 
 test("formatMemoPreview collapses newlines and caps the confirmation preview", () => {
@@ -176,6 +230,7 @@ test("normalizeSettingsWithReport names each rejected persisted value", () => {
       intervalSec: autotalk.DEFAULT_INTERVAL_SEC,
       deliveryMode: "followUp",
       confirmBeforeSend: false,
+      minWords: 1,
     },
     warnings: [
       "intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10",
@@ -183,12 +238,12 @@ test("normalizeSettingsWithReport names each rejected persisted value", () => {
     ],
   });
   assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 7, deliveryMode: "steer" }), {
-    settings: { intervalSec: 7, deliveryMode: "steer", confirmBeforeSend: false },
+    settings: { intervalSec: 7, deliveryMode: "steer", confirmBeforeSend: false, minWords: 1 },
     warnings: [],
   });
   // Absent keys are not rejections: they fall back to the documented default silently.
   assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 20 }), {
-    settings: { intervalSec: 20, deliveryMode: "followUp", confirmBeforeSend: false },
+    settings: { intervalSec: 20, deliveryMode: "followUp", confirmBeforeSend: false, minWords: 1 },
     warnings: [],
   });
   assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: "nope" }).warnings, [
@@ -224,7 +279,7 @@ test("loadSettingsWithReport warns on rejected values and stays silent when the 
       "utf8",
     );
     assert.deepEqual(await autotalk.loadSettingsWithReport(settingsPath), {
-      settings: { intervalSec: 30, deliveryMode: "steer", confirmBeforeSend: true },
+      settings: { intervalSec: 30, deliveryMode: "steer", confirmBeforeSend: true, minWords: 1 },
       warnings: [],
     });
 
@@ -235,6 +290,33 @@ test("loadSettingsWithReport warns on rejected values and stays silent when the 
     assert.deepEqual(truncated.warnings, [
       "settings.json: expected valid JSON, got a file that does not parse; using defaults",
     ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * A settings file written by 0.1.16 lists only `intervalSec` and `deliveryMode`.
+ * Upgrading must load it as the documented `minWords` default rather than reporting a fallback.
+ */
+test("a settings file from 0.1.16 without minWords loads as the default", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
+  const settingsPath = join(dir, "settings.json");
+
+  try {
+    await writeFile(settingsPath, '{\n  "intervalSec": 20,\n  "deliveryMode": "steer"\n}\n', "utf8");
+
+    assert.deepEqual(await autotalk.loadSettingsWithReport(settingsPath), {
+      settings: { intervalSec: 20, deliveryMode: "steer", confirmBeforeSend: false, minWords: 1 },
+      warnings: [],
+    });
+
+    // The next save writes the migrated file, so the older shape is only read once.
+    await autotalk.saveSettings(await autotalk.loadSettings(settingsPath), settingsPath);
+    assert.equal(
+      await readFile(settingsPath, "utf8"),
+      '{\n  "intervalSec": 20,\n  "deliveryMode": "steer",\n  "confirmBeforeSend": false,\n  "minWords": 1\n}\n',
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -265,7 +347,7 @@ function recordingWriter(overrides = {}) {
 test("saveSettings replaces settings.json through a sibling temporary file and rename", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
   const settingsPath = join(dir, "settings.json");
-  const settings = { intervalSec: 45, deliveryMode: "steer", confirmBeforeSend: true };
+  const settings = { intervalSec: 45, deliveryMode: "steer", confirmBeforeSend: true, minWords: 3 };
   const { calls, writer } = recordingWriter();
 
   try {
@@ -323,6 +405,7 @@ test("a save interrupted at the replace step keeps the previous settings.json by
       intervalSec: 15,
       deliveryMode: "steer",
       confirmBeforeSend: false,
+      minWords: 1,
     });
     assert.equal(calls.unlinks, 1, "the temporary file must be removed when the replace fails");
     assert.deepEqual(
@@ -367,13 +450,22 @@ test("saveSettings writes readable global settings JSON", async () => {
   const settingsPath = join(dir, "settings.json");
 
   try {
-    await autotalk.saveSettings({ intervalSec: 15, deliveryMode: "steer", confirmBeforeSend: true }, settingsPath);
+    await autotalk.saveSettings(
+      { intervalSec: 15, deliveryMode: "steer", confirmBeforeSend: true, minWords: 1 },
+      settingsPath,
+    );
     const saved = JSON.parse(await readFile(settingsPath, "utf8"));
-    assert.deepEqual(saved, { intervalSec: 15, deliveryMode: "steer", confirmBeforeSend: true });
+    assert.deepEqual(saved, {
+      intervalSec: 15,
+      deliveryMode: "steer",
+      confirmBeforeSend: true,
+      minWords: 1,
+    });
     assert.deepEqual(await autotalk.loadSettings(settingsPath), {
       intervalSec: 15,
       deliveryMode: "steer",
       confirmBeforeSend: true,
+      minWords: 1,
     });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -405,7 +497,7 @@ test("settings persistence matches the documented path and file shape", async ()
   );
   assert.deepEqual(
     Object.keys(documented),
-    ["intervalSec", "deliveryMode", "confirmBeforeSend"],
+    ["intervalSec", "deliveryMode", "confirmBeforeSend", "minWords"],
     "the documented keys must follow the AutoTalkSettings declaration order",
   );
 
@@ -437,26 +529,33 @@ test("settings persistence matches the documented path and file shape", async ()
     const withUnknownKey = JSON.parse(await readFile(unknownKeyPath, "utf8"));
     const normalized = autotalk.normalizeSettings(withUnknownKey);
 
-    assert.deepEqual(normalized, { intervalSec: 20, deliveryMode: "steer", confirmBeforeSend: false });
+    assert.deepEqual(normalized, {
+      intervalSec: 20,
+      deliveryMode: "steer",
+      confirmBeforeSend: false,
+      minWords: 1,
+    });
     assert.deepEqual(
       Object.keys(normalized),
-      ["intervalSec", "deliveryMode", "confirmBeforeSend"],
+      ["intervalSec", "deliveryMode", "confirmBeforeSend", "minWords"],
       "normalizeSettings must drop keys the interface does not declare",
     );
     assert.deepEqual(await autotalk.loadSettings(unknownKeyPath), {
       intervalSec: 20,
       deliveryMode: "steer",
       confirmBeforeSend: false,
+      minWords: 1,
     });
 
     await autotalk.saveSettings(
-      { intervalSec: 30, deliveryMode: "steer", confirmBeforeSend: false },
+      { intervalSec: 30, deliveryMode: "steer", confirmBeforeSend: false, minWords: 5 },
       settingsPath,
     );
     assert.deepEqual(await autotalk.loadSettings(settingsPath), {
       intervalSec: 30,
       deliveryMode: "steer",
       confirmBeforeSend: false,
+      minWords: 5,
     });
   } finally {
     await rm(dir, { recursive: true, force: true });

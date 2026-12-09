@@ -4,6 +4,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import {
+  countWords,
   DEFAULT_SETTINGS,
   DELIVERY_MODE_OPTIONS,
   formatEmptyPrompt,
@@ -12,7 +13,10 @@ import {
   IDLE_BEFORE_SEND_MS,
   isDeliveryMode,
   loadSettingsWithReport,
+  MAX_WORDS,
+  MIN_WORDS,
   normalizeInterval,
+  normalizeMinWords,
   saveSettings,
   WATCH_EDITOR_MS,
   type AutoTalkSettings,
@@ -127,6 +131,11 @@ export default function (pi: ExtensionAPI) {
     }
 
     const textToSend = editorText;
+
+    // A fragment below the configured word count is a trivial draft, not a memo: it is skipped
+    // before anything else happens, so the text stays in the editor, the pending follow-up is not
+    // armed and the next interval can still send it once it has grown.
+    if (countWords(textToSend) < settings.minWords) return;
 
     try {
       sending = true;
@@ -279,7 +288,26 @@ export default function (pi: ExtensionAPI) {
     const deliveryMode = await promptDeliveryMode(ctx);
     if (!deliveryMode) return;
 
-    await applySettings({ intervalSec, deliveryMode, confirmBeforeSend: settings.confirmBeforeSend }, ctx, true);
+    const minWordsInput = await ctx.ui.input(
+      `AutoTalk minimum words (${MIN_WORDS}-${MAX_WORDS}):`,
+      String(settings.minWords),
+    );
+    if (minWordsInput === undefined) return;
+
+    const minWords = normalizeMinWords(minWordsInput.trim());
+    if (minWords === undefined) {
+      ctx.ui.notify(
+        `Minimum words must be an integer from ${MIN_WORDS} to ${MAX_WORDS}.`,
+        "warning",
+      );
+      return;
+    }
+
+    await applySettings(
+      { intervalSec, deliveryMode, confirmBeforeSend: settings.confirmBeforeSend, minWords },
+      ctx,
+      true,
+    );
   }
 
   pi.on("session_start", async (_event, ctx) => {
@@ -346,7 +374,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("autotalk:settings", {
-    description: "Configure AutoTalk interval and delivery mode",
+    description: "Configure interval, delivery mode and minimum words",
     handler: async (_args, ctx) => {
       await openSettings(ctx);
     },

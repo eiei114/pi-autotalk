@@ -468,6 +468,7 @@ test("settings commands persist and reflect updates without changing timer behav
   const commands = new Map();
   const statuses = [];
   const choices = ["steer", "followUp"];
+  const inputs = ["15", "2"];
 
   Date.now = () => now;
   globalThis.setInterval = (callback, delay) => {
@@ -496,7 +497,7 @@ test("settings commands persist and reflect updates without changing timer behav
         setEditorText() {},
         setStatus: (_key, status) => statuses.push(status),
         theme: { fg: (_color, text) => text },
-        input: async () => "15",
+        input: async () => inputs.shift(),
         select: async () => choices.shift(),
       },
     };
@@ -519,7 +520,12 @@ test("settings commands persist and reflect updates without changing timer behav
         "utf8",
       ),
     );
-    assert.deepEqual(settings, { intervalSec: 15, deliveryMode: "followUp", confirmBeforeSend: false });
+    assert.deepEqual(settings, {
+      intervalSec: 15,
+      deliveryMode: "followUp",
+      confirmBeforeSend: false,
+      minWords: 2,
+    });
     await commands.get("autotalk:off")("", ctx);
   } finally {
     Date.now = originalNow;
@@ -600,6 +606,7 @@ test("the opt-in send confirmation asks once per tick and sends only on confirm"
     intervalSec: 10,
     deliveryMode: "followUp",
     confirmBeforeSend: true,
+    minWords: 1,
   });
   assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
 
@@ -1623,4 +1630,143 @@ test("pause does not survive /autotalk:off or a new session", async () => {
     else process.env.USERPROFILE = originalUserProfile;
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("a memo below minWords is skipped and the empty continuation is not gated", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000 });
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  t.after(async () => {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  // A persisted threshold of 2 words, as a user who raised the setting would have.
+  await mkdir(settingsDir, { recursive: true });
+  await writeFile(
+    join(settingsDir, "settings.json"),
+    JSON.stringify({ intervalSec: 10, deliveryMode: "followUp", confirmBeforeSend: false, minWords: 2 }),
+    "utf8",
+  );
+
+  const events = {};
+  const commands = new Map();
+  const sentMessages = [];
+  const editorWrites = [];
+  let editorText = "one";
+
+  registerAutoTalk({
+    on(event, handler) {
+      events[event] = handler;
+    },
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage: (text) => sentMessages.push(text),
+  });
+
+  const ctx = {
+    hasUI: true,
+    isIdle: () => true,
+    ui: {
+      getEditorText: () => editorText,
+      setEditorText(text) {
+        editorWrites.push(text);
+        editorText = text;
+      },
+      setStatus() {},
+      theme: { fg: (_color, text) => text },
+      notify() {},
+    },
+  };
+  const tick = () => t.mock.timers.tick(10_000);
+
+  await events.session_start({}, ctx);
+  await commands.get("autotalk:on")("", ctx);
+
+  // Below the threshold: nothing is sent, the fragment stays and no follow-up is armed.
+  tick();
+  tick();
+  assert.deepEqual(sentMessages, []);
+  assert.deepEqual(editorWrites, []);
+  assert.equal(editorText, "one");
+
+  // At the threshold: the unchanged send path, including the editor clear.
+  editorText = "one two";
+  t.mock.timers.tick(250);
+  tick();
+  assert.deepEqual(sentMessages, [formatThoughtMemo("one two")]);
+  assert.deepEqual(editorWrites, [""]);
+
+  // The empty-editor continuation has no memo text, so minWords never gates it.
+  tick();
+  assert.deepEqual(sentMessages, [formatThoughtMemo("one two"), formatEmptyPrompt()]);
+
+  await commands.get("autotalk:off")("", ctx);
+});
+
+test("/autotalk:settings rejects an out-of-range minimum without saving it", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000 });
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsPath = join(home, ".pi", "agent", "extensions", "autotalk", "settings.json");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  t.after(async () => {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const commands = new Map();
+  const notifications = [];
+  const prompts = [];
+  const inputs = ["15", "0"];
+
+  registerAutoTalk({
+    on() {},
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage() {},
+  });
+
+  const ctx = {
+    hasUI: true,
+    isIdle: () => true,
+    ui: {
+      getEditorText: () => "",
+      setEditorText() {},
+      setStatus() {},
+      theme: { fg: (_color, text) => text },
+      input: async (title, initial) => {
+        prompts.push([title, initial]);
+        return inputs.shift();
+      },
+      select: async () => "followUp",
+      notify: (...args) => notifications.push(args),
+    },
+  };
+
+  await commands.get("autotalk:settings")("", ctx);
+
+  assert.deepEqual(prompts, [
+    ["AutoTalk interval seconds (5-120):", "10"],
+    ["AutoTalk minimum words (1-50):", "1"],
+  ]);
+  assert.deepEqual(notifications, [
+    ["Minimum words must be an integer from 1 to 50.", "warning"],
+  ]);
+  // Nothing was persisted, so the default threshold is still in effect.
+  await assert.rejects(readFile(settingsPath, "utf8"), { code: "ENOENT" });
 });

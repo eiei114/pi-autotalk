@@ -92,8 +92,10 @@ Every item below is on `main` and names the file or test that proves it.
 - [ ] **Multiple thought-memo templates**: Let users choose or customize the AutoTalk prefix
   message via a settings file or command. Not implemented — `lib/autotalk.ts` has a single
   fixed `AUTOTALK_PREFIX`.
-- [ ] **Word-count threshold**: Only send when the editor exceeds a minimum word count,
-  ignoring trivial fragments. Not implemented — no length gate on a due tick.
+- [x] **Word-count threshold**: `minWords` (default `1`, range `1`-`50`) gates a due tick, so a
+  fragment below the threshold is left in the editor and never sent as a memo — `lib/autotalk.ts`
+  (`minWords`, `normalizeMinWords`, `countWords`), `extensions/index.ts` (`tick`, `openSettings`).
+  The empty-editor continuation has no memo text and is not gated.
 - [ ] **Agent-triggered pull**: Allow the agent to request the current editor buffer on
   demand (e.g., "what are you typing?"). Not implemented — no extension tool or hook exposes
   the buffer.
@@ -120,4 +122,4 @@ Every item below is on `main` and names the file or test that proves it.
 
 ---
 
-*Last updated: 2026-12-04*
+*Last updated: 2026-12-09*
