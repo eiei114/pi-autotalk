@@ -154,13 +154,28 @@ test("formatMemoPreview collapses newlines and caps the confirmation preview", (
 
   const long = "x".repeat(120);
   assert.equal(autotalk.formatMemoPreview(long).length, autotalk.MEMO_PREVIEW_MAX_LENGTH);
-  assert.equal(autotalk.formatMemoPreview(long), long.slice(0, autotalk.MEMO_PREVIEW_MAX_LENGTH));
+  assert.equal(
+    autotalk.formatMemoPreview(long),
+    `${long.slice(0, autotalk.MEMO_PREVIEW_MAX_LENGTH - 1)}…`,
+  );
+
+  // Exactly at the limit is unchanged; one over is cut with an ellipsis.
+  const atLimit = "w".repeat(autotalk.MEMO_PREVIEW_MAX_LENGTH);
+  assert.equal(autotalk.formatMemoPreview(atLimit), atLimit);
+  assert.equal(autotalk.formatMemoPreview(`${atLimit}w`).endsWith("…"), true);
+  assert.equal(autotalk.formatMemoPreview(""), "");
+
+  // Lone CR, CRLF, U+2028 and U+2029 each collapse to one space.
+  assert.equal(autotalk.formatMemoPreview("a\rb"), "a b");
+  assert.equal(autotalk.formatMemoPreview("a \r\n b"), "a b");
+  assert.equal(autotalk.formatMemoPreview("a\u2028b\u2029c"), "a b c");
+  assert.doesNotMatch(autotalk.formatMemoPreview("x\ry\u2028z\u2029w\r\nv"), /[\r\n\u2028\u2029]/);
 
   // The preview is a single line even when the cap lands after a collapsed newline.
   const multiLine = `${"y".repeat(60)}\n${"z".repeat(60)}`;
   const preview = autotalk.formatMemoPreview(multiLine);
   assert.doesNotMatch(preview, /\n/);
-  assert.equal(preview, `${"y".repeat(60)} ${"z".repeat(19)}`);
+  assert.equal(preview, `${"y".repeat(60)} ${"z".repeat(18)}…`);
 });
 
 test("formatThoughtMemo wraps text with AutoTalk safety prefix", () => {

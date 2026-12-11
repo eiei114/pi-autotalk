@@ -294,12 +294,14 @@ ${text}`);
 
 /**
  * Collapses editor text into the one-line preview the send confirmation shows.
- * Newlines become single spaces and anything past `MEMO_PREVIEW_MAX_LENGTH` is dropped, so a
- * multi-line draft still fits one dialog line and cannot push the confirm buttons off screen.
+ * Line breaks (`\r\n`, `\n`, a lone `\r`, U+2028 and U+2029) become single spaces. Text longer than
+ * `MEMO_PREVIEW_MAX_LENGTH` is cut to that length including a trailing `…`, so a multi-line draft
+ * still fits one dialog line and a shortened preview is visibly not the whole memo.
  */
 export function formatMemoPreview(text: string): string {
-  const singleLine = text.replace(/\s*\r?\n\s*/g, " ").trim();
-  return singleLine.slice(0, MEMO_PREVIEW_MAX_LENGTH);
+  const singleLine = text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ").trim();
+  if (singleLine.length <= MEMO_PREVIEW_MAX_LENGTH) return singleLine;
+  return `${singleLine.slice(0, MEMO_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
 }
 
 /** Returns the one-shot empty-editor continuation prompt. */

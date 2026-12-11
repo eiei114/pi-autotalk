@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 - 2026-12-11
+
+### Fixed
+
+- The send-confirmation preview now collapses a lone `\r`, `U+2028` and `U+2029` as well as
+  `\n`/`\r\n` into single spaces, so it always stays one line.
+- A preview cut at 80 characters now ends with `…`, so a shortened memo is not mistaken for the
+  whole memo.
+
 ## 0.4.0 - 2026-12-09
 
 ### Added
