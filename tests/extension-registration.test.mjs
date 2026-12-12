@@ -1906,3 +1906,103 @@ test("/autotalk:settings rejects an out-of-range minimum without saving it", asy
   // Nothing was persisted, so the default threshold is still in effect.
   await assert.rejects(readFile(settingsPath, "utf8"), { code: "ENOENT" });
 });
+
+for (const [label, cancelAt, expectedPrompts] of [
+  ["interval", "interval", ["interval"]],
+  ["delivery-mode", "mode", ["interval", "mode"]],
+  ["minimum-words", "minWords", ["interval", "mode", "minWords"]],
+]) {
+  test(`cancelling the ${label} prompt of /autotalk:settings saves nothing and keeps timers and footer`, async () => {
+    const originalNow = Date.now;
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    const originalHome = process.env.HOME;
+    const originalUserProfile = process.env.USERPROFILE;
+    const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+    const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
+    const settingsPath = join(settingsDir, "settings.json");
+    const seededSettings = `{\n  "intervalSec": 20,\n  "deliveryMode": "steer"\n}\n`;
+    const timers = [];
+    const clearedTimers = [];
+    const commands = new Map();
+    const sessionStartHandlers = [];
+    const notifications = [];
+    const statuses = [];
+    const editorWrites = [];
+    const asked = [];
+
+    await mkdir(settingsDir, { recursive: true });
+    await writeFile(settingsPath, seededSettings, "utf8");
+    Date.now = () => 1_000;
+    globalThis.setInterval = (callback, delay) => {
+      const timer = { callback, delay };
+      timers.push(timer);
+      return timer;
+    };
+    globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+
+    try {
+      registerAutoTalk({
+        on(event, handler) {
+          if (event === "session_start") sessionStartHandlers.push(handler);
+        },
+        registerCommand(name, options) {
+          commands.set(name, options.handler);
+        },
+        sendUserMessage() {},
+      });
+
+      const answer = (step, value) => {
+        asked.push(step);
+        return step === cancelAt ? undefined : value;
+      };
+      const ctx = {
+        hasUI: true,
+        isIdle: () => true,
+        ui: {
+          getEditorText: () => "",
+          setEditorText: (...args) => editorWrites.push(args),
+          setStatus: (_key, status) => statuses.push(status),
+          theme: { fg: (_color, text) => text },
+          input: async (prompt) =>
+            prompt.includes("interval") ? answer("interval", "45") : answer("minWords", "7"),
+          select: async () => answer("mode", "followUp"),
+          notify: (...args) => notifications.push(args),
+        },
+      };
+
+      for (const handler of sessionStartHandlers) await handler({}, ctx);
+      await commands.get("autotalk:on")("", ctx);
+      const activeDelays = timers.map(({ delay }) => delay);
+      assert.deepEqual(activeDelays, [250, 20_000]);
+      const notificationsBefore = notifications.length;
+      const statusesBefore = statuses.length;
+
+      // Resolves without throwing.
+      await commands.get("autotalk:settings")("", ctx);
+
+      assert.deepEqual(asked, expectedPrompts);
+      assert.equal(notifications.length, notificationsBefore);
+      assert.deepEqual(editorWrites, []);
+      assert.deepEqual(timers.map(({ delay }) => delay), activeDelays);
+      assert.deepEqual(clearedTimers, []);
+      assert.equal(statuses.length, statusesBefore);
+      assert.equal(statuses.at(-1), "AutoTalk on 20s steer");
+      assert.equal(await readFile(settingsPath, "utf8"), seededSettings);
+      assert.deepEqual(await readdir(settingsDir), ["settings.json"]);
+
+      await commands.get("autotalk:off")("", ctx);
+    } finally {
+      Date.now = originalNow;
+      globalThis.setInterval = originalSetInterval;
+      globalThis.clearInterval = originalClearInterval;
+      if (originalHome === undefined) delete process.env.HOME;
+      else process.env.HOME = originalHome;
+      if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = originalUserProfile;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+}
