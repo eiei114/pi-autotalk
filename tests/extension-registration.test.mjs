@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 const { default: registerAutoTalk } = await import("../extensions/index.ts");
-const { formatEmptyPrompt, formatThoughtMemo } = await import("../lib/autotalk.ts");
+const { DELIVERY_FAILURE_FALLBACK, formatDeliveryFailure, formatEmptyPrompt, formatThoughtMemo } =
+  await import("../lib/autotalk.ts");
 
 test("extension registers AutoTalk commands", () => {
   const commands = [];
@@ -395,6 +396,7 @@ for (const kind of ["memo", "empty follow-up"]) {
     const draft = "Private draft";
     const memo = formatThoughtMemo(draft);
     const followUp = formatEmptyPrompt();
+    const deliveryError = new Error("AutoTalk host refused the delivery");
     let editorText = draft;
     let failNext = kind === "memo";
 
@@ -407,7 +409,9 @@ for (const kind of ["memo", "empty follow-up"]) {
         attempts.push(text);
         if (failNext) {
           failNext = false;
-          throw new Error(`Failed to deliver ${text}`);
+          // The host error never carries the memo text, so the retry expectation below stays
+          // about the retry rather than about the warning wording.
+          throw deliveryError;
         }
         sentMessages.push(text);
       },
@@ -441,7 +445,7 @@ for (const kind of ["memo", "empty follow-up"]) {
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(editorText, isMemo ? draft : "");
     assert.deepEqual(sentMessages, isMemo ? [] : [memo]);
-    assert.deepEqual(notifications, [["AutoTalk could not send the message.", "warning"]]);
+    assert.deepEqual(notifications, [[formatDeliveryFailure(deliveryError), "warning"]]);
 
     tick();
     assert.equal(editorText, "");
@@ -454,6 +458,138 @@ for (const kind of ["memo", "empty follow-up"]) {
     await commands.get("autotalk:off")("", ctx);
   });
 }
+
+const FAILED_SEND_DRAFT = "Private memo body";
+
+// Drives one due memo tick whose send throws `thrown`, and reports what the user would see.
+async function runFailedMemoSend(t, thrown) {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+  const commands = new Map();
+  const notifications = [];
+  const sentMessages = [];
+  const editorWrites = [];
+  let editorText = FAILED_SEND_DRAFT;
+  let failNext = true;
+
+  registerAutoTalk({
+    on() {},
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage(text) {
+      if (failNext) {
+        failNext = false;
+        throw thrown;
+      }
+      sentMessages.push(text);
+    },
+  });
+
+  const ctx = {
+    hasUI: true,
+    isIdle: () => true,
+    ui: {
+      getEditorText: () => editorText,
+      setEditorText(text) {
+        editorWrites.push(text);
+        editorText = text;
+      },
+      setStatus() {},
+      theme: { fg: (_color, text) => text },
+      notify: (...args) => notifications.push(args),
+    },
+  };
+
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const state = () => ({ notifications, sentMessages, editorWrites, editorText });
+
+  await commands.get("autotalk:on")("", ctx);
+  t.mock.timers.tick(10_000);
+  // Let node:test observe any unhandled rejection from the timer callback.
+  await settle();
+
+  return {
+    ...state(),
+    // A later tick retries the same memo: the failure consumed nothing.
+    retry: async () => {
+      t.mock.timers.tick(10_000);
+      await settle();
+      return state();
+    },
+    off: () => commands.get("autotalk:off")("", ctx),
+  };
+}
+
+for (const [name, thrown, expectedCause] of [
+  ["an Error message", new Error("delivery mode rejected"), "delivery mode rejected"],
+  [
+    "an error code and message",
+    Object.assign(new Error("queue is full"), { code: "E_QUEUE" }),
+    "E_QUEUE: queue is full",
+  ],
+]) {
+  test(`a failed timer send reports ${name}`, async (t) => {
+    const run = await runFailedMemoSend(t, thrown);
+
+    assert.equal(run.notifications.length, 1);
+    const [warning, level] = run.notifications[0];
+    assert.equal(level, "warning");
+    // The fixed prefix keeps the line recognisable and the cause is actually readable.
+    assert.equal(warning, `AutoTalk could not send the message: ${expectedCause}`);
+    // The memo itself never reaches the transcript through the warning.
+    assert.equal(warning.includes(FAILED_SEND_DRAFT), false);
+    assert.doesNotMatch(warning, /[\r\n]/);
+
+    // The failure still consumed nothing: the draft stays and the next tick sends it.
+    assert.equal(run.editorText, FAILED_SEND_DRAFT);
+    assert.deepEqual(run.sentMessages, []);
+    assert.deepEqual(run.editorWrites, []);
+
+    const retried = await run.retry();
+    assert.deepEqual(retried.sentMessages, [formatThoughtMemo(FAILED_SEND_DRAFT)]);
+    assert.deepEqual(retried.editorWrites, [""]);
+    await run.off();
+  });
+}
+
+for (const [name, thrown] of [
+  ["an Error with an empty message", new Error("")],
+  ["an Error with a whitespace message", new Error("  \n ")],
+  ["a thrown string", "boom"],
+  ["a thrown number", 42],
+  ["a thrown null", null],
+]) {
+  test(`a failed timer send with ${name} keeps the existing warning`, async (t) => {
+    const run = await runFailedMemoSend(t, thrown);
+
+    assert.equal(DELIVERY_FAILURE_FALLBACK, "AutoTalk could not send the message.");
+    assert.deepEqual(run.notifications, [[DELIVERY_FAILURE_FALLBACK, "warning"]]);
+    assert.equal(run.editorText, FAILED_SEND_DRAFT);
+    assert.deepEqual(run.sentMessages, []);
+    await run.off();
+  });
+}
+
+test("a failed timer send keeps a multi-line cause on one bounded line", async (t) => {
+  // 161 filler units, then an emoji whose two units straddle the 200-unit bound, then more text:
+  // a `slice()` cut would leave a lone high surrogate in front of the ellipsis.
+  const longCause = `reason ${"x".repeat(154)}😀\nand\nmore\nlines ${"y".repeat(40)}`;
+  const run = await runFailedMemoSend(t, new Error(longCause));
+
+  assert.equal(run.notifications.length, 1);
+  const [warning, level] = run.notifications[0];
+  assert.equal(level, "warning");
+  assert.ok(warning.length <= 200, `warning is ${warning.length} units`);
+  assert.doesNotMatch(warning, /[\r\n\u2028\u2029]/);
+  assert.equal(warning.startsWith("AutoTalk could not send the message: "), true);
+  assert.equal(warning.endsWith("…"), true);
+  // A lone surrogate does not survive a UTF-8 round trip; a whole emoji does.
+  assert.equal(Buffer.from(warning, "utf8").toString("utf8"), warning);
+  assert.equal(warning.includes(FAILED_SEND_DRAFT), false);
+  // The bound applies to the message, not to the memo waiting in the editor.
+  assert.equal(run.editorText, FAILED_SEND_DRAFT);
+  await run.off();
+});
 
 test("settings commands persist and reflect updates without changing timer behavior", async () => {
   const originalNow = Date.now;

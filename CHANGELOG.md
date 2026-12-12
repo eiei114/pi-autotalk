@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.2 - 2026-12-12
+
+### Fixed
+
+- A failed timer send now says why it failed instead of showing the same generic line for every
+  cause. `trySendUserMessage` binds the thrown error and folds its `message` (prefixed by its `code`
+  when the error carries one as a string) into the warning, so a rejected `deliverAs` mode, a
+  session without a UI and a refused queue read differently from each other. The cause is collapsed
+  to a single line and cut at 200 characters with a trailing `…`, code-point safe so an emoji at
+  the cut is dropped whole instead of leaving a lone surrogate. An error with an empty message or a
+  thrown non-`Error` value keeps the previous `AutoTalk could not send the message.` text. The
+  memo itself is never folded in: the editor contents are the user's. The non-throwing contract is
+  unchanged, so `tick` still keeps running, the memo stays in the editor and the pending
+  empty-editor continuation is not consumed.
+- `formatDeliveryFailure`, `cutCodePoints` and `toSingleLine` in `lib/autotalk.ts` build that line;
+  `tests/autotalk.test.mjs` covers the bound, the surrogate-safe cut, the whitespace collapse and
+  every fallback value, and `tests/extension-registration.test.mjs` covers a cause-bearing send
+  failure that still retries on the next tick and the fallback cases. README documents the warning
+  and its bound.
+
 ## 0.4.1 - 2026-12-11
 
 ### Fixed
