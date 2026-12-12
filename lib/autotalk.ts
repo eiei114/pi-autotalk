@@ -39,6 +39,18 @@ export const DEFAULT_SETTINGS: AutoTalkSettings = {
 /** Longest preview the send confirmation dialog shows for one memo. */
 export const MEMO_PREVIEW_MAX_LENGTH = 80;
 
+/** The warning AutoTalk shows when a failed send reports no usable cause. */
+export const DELIVERY_FAILURE_FALLBACK = "AutoTalk could not send the message.";
+
+/** Fixed prefix of the cause-bearing warning, so the line stays recognisable. */
+export const DELIVERY_FAILURE_PREFIX = "AutoTalk could not send the message:";
+
+/**
+ * Longest delivery-failure warning AutoTalk shows, prefix included.
+ * The bound covers the whole line so one notification never wraps or floods the transcript.
+ */
+export const DELIVERY_FAILURE_MAX_LENGTH = 200;
+
 /** Path to the global AutoTalk settings JSON file under `~/.pi`. */
 export function getSettingsPath(): string {
   return join(homedir(), ".pi", "agent", "extensions", "autotalk", "settings.json");
@@ -302,6 +314,60 @@ export function formatMemoPreview(text: string): string {
   const singleLine = text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ").trim();
   if (singleLine.length <= MEMO_PREVIEW_MAX_LENGTH) return singleLine;
   return `${singleLine.slice(0, MEMO_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
+}
+
+/**
+ * Collapses every whitespace run, line breaks included, into one space and trims the ends.
+ * A host error message may span lines; a notification line cannot.
+ */
+export function toSingleLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Cuts `text` to at most `maxLength` UTF-16 units without splitting a surrogate pair, and marks a
+ * shortened text with a trailing `…`.
+ * `slice()` is deliberately not used here: a cut between an emoji's two units leaves a lone
+ * surrogate, which no renderer can draw.
+ */
+export function cutCodePoints(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+
+  // One unit is kept for the trailing `…`.
+  let cut = text.slice(0, Math.max(0, maxLength - 1));
+  const lastUnit = cut.charCodeAt(cut.length - 1);
+  // A high surrogate left at the end has lost its partner, so it is dropped with the cut.
+  if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}…`;
+}
+
+/**
+ * Reads the cause a thrown value reports: its `message`, prefixed by its `code` when the error
+ * carries one as a string.
+ * Any other thrown value (a string, a number, `null`, a bare object) reports no cause, so the
+ * caller falls back to the unchanged warning text.
+ */
+function readFailureCause(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+
+  const record = error as { message?: unknown; code?: unknown };
+  const message = typeof record.message === "string" ? toSingleLine(record.message) : "";
+  const code = typeof record.code === "string" ? toSingleLine(record.code) : "";
+  if (message === "") return code === "" ? undefined : code;
+  return code === "" ? message : `${code}: ${message}`;
+}
+
+/**
+ * Builds the one-line warning for a failed timer send.
+ * With a readable cause the line keeps the fixed prefix and appends it, collapsed to one line and
+ * cut inside `DELIVERY_FAILURE_MAX_LENGTH`; with no readable cause the original warning text is
+ * returned unchanged. The sent text is never folded in: the editor contents are the user's and the
+ * warning goes to the UI transcript.
+ */
+export function formatDeliveryFailure(error: unknown): string {
+  const cause = readFailureCause(error);
+  if (cause === undefined) return DELIVERY_FAILURE_FALLBACK;
+  return cutCodePoints(`${DELIVERY_FAILURE_PREFIX} ${cause}`, DELIVERY_FAILURE_MAX_LENGTH);
 }
 
 /** Returns the one-shot empty-editor continuation prompt. */

@@ -33,6 +33,13 @@ Every item below is on `main` and names the file or test that proves it.
 - [x] Failed timer deliveries retry on a later tick instead of dropping the buffer —
   `extensions/index.ts`, `tests/extension-registration.test.mjs` (`a failed timer send
   retries the memo on a later tick` / `... the empty follow-up on a later tick`)
+- [x] A failed timer delivery says why it failed in one bounded line, keeping the memo out of the
+  warning and the previous text when the error reports no cause —
+  `lib/autotalk.ts` (`formatDeliveryFailure`, `cutCodePoints`, `toSingleLine`),
+  `tests/extension-registration.test.mjs` (`a failed timer send reports an Error message` /
+  `... an error code and message` / `... keeps the existing warning` /
+  `... keeps a multi-line cause on one bounded line`), `tests/autotalk.test.mjs`
+  (`formatDeliveryFailure reports the cause in one bounded line or keeps the old text`)
 - [x] A failed settings save leaves the active timer, delivery mode and footer unchanged —
   `tests/extension-registration.test.mjs` (`a failed settings save preserves the active
   timer, delivery mode, and footer`)

@@ -178,6 +178,78 @@ test("formatMemoPreview collapses newlines and caps the confirmation preview", (
   assert.equal(preview, `${"y".repeat(60)} ${"z".repeat(18)}…`);
 });
 
+test("cutCodePoints cuts at the bound without splitting a surrogate pair", () => {
+  assert.equal(autotalk.cutCodePoints("abc", 5), "abc");
+  assert.equal(autotalk.cutCodePoints("abcde", 5), "abcde");
+  assert.equal(autotalk.cutCodePoints("abcdef", 5), "abcd…");
+  // "ab😀cd" is a,b,high,low,c,d: a 4-unit cut would keep only the high surrogate.
+  assert.equal(autotalk.cutCodePoints("ab😀cd", 4), "ab…");
+  assert.equal(autotalk.cutCodePoints("ab😀cd", 5), "ab😀…");
+  // A cut that lands on a trailing space does not keep it in front of the ellipsis.
+  assert.equal(autotalk.cutCodePoints("ab cde", 5), "ab c…");
+  assert.equal(Buffer.from(autotalk.cutCodePoints("ab😀cd", 4), "utf8").toString("utf8"), "ab…");
+});
+
+test("toSingleLine collapses line breaks into one space", () => {
+  assert.equal(autotalk.toSingleLine("a\nb\r\nc"), "a b c");
+  assert.equal(autotalk.toSingleLine("  padded\n\n\t text  "), "padded text");
+  assert.equal(autotalk.toSingleLine("a\u2028b\u2029c"), "a b c");
+  assert.equal(autotalk.toSingleLine("\n\n"), "");
+});
+
+test("formatDeliveryFailure reports the cause in one bounded line or keeps the old text", () => {
+  assert.equal(autotalk.DELIVERY_FAILURE_MAX_LENGTH, 200);
+  assert.equal(autotalk.DELIVERY_FAILURE_FALLBACK, "AutoTalk could not send the message.");
+
+  // A readable message is folded into the fixed prefix.
+  assert.equal(
+    autotalk.formatDeliveryFailure(new Error("delivery mode rejected")),
+    "AutoTalk could not send the message: delivery mode rejected",
+  );
+  // A string `code` gives the cause a stable label in front of the message.
+  assert.equal(
+    autotalk.formatDeliveryFailure(Object.assign(new Error("queue is full"), { code: "E_QUEUE" })),
+    "AutoTalk could not send the message: E_QUEUE: queue is full",
+  );
+  assert.equal(
+    autotalk.formatDeliveryFailure(Object.assign(new Error("  "), { code: "E_SESSION" })),
+    "AutoTalk could not send the message: E_SESSION",
+  );
+
+  // No usable cause keeps today's text byte-for-byte.
+  for (const thrown of [
+    new Error(""),
+    new Error(" \n "),
+    Object.assign(new Error(""), { code: 42 }),
+    { message: 42 },
+    {},
+    "boom",
+    42,
+    null,
+    undefined,
+  ]) {
+    assert.equal(autotalk.formatDeliveryFailure(thrown), autotalk.DELIVERY_FAILURE_FALLBACK);
+  }
+
+  // A multi-line message stays one line.
+  const multiline = new Error("first\nsecond\r\nthird\u2028fourth");
+  const collapsed = autotalk.formatDeliveryFailure(multiline);
+  assert.equal(collapsed, "AutoTalk could not send the message: first second third fourth");
+  assert.doesNotMatch(collapsed, /[\r\n\u2028\u2029]/);
+
+  // The whole warning, prefix included, never exceeds the documented bound.
+  const long = autotalk.formatDeliveryFailure(new Error("x".repeat(400)));
+  assert.equal(long.length, autotalk.DELIVERY_FAILURE_MAX_LENGTH);
+  assert.equal(long.endsWith("…"), true);
+
+  // An emoji straddling the bound is dropped whole instead of leaving a lone surrogate.
+  const emojiCause = `reason ${"x".repeat(154)}😀 trailing text`;
+  const cut = autotalk.formatDeliveryFailure(new Error(emojiCause));
+  assert.ok(cut.length <= autotalk.DELIVERY_FAILURE_MAX_LENGTH);
+  assert.equal(cut.endsWith("…"), true);
+  assert.equal(Buffer.from(cut, "utf8").toString("utf8"), cut);
+});
+
 test("formatThoughtMemo wraps text with AutoTalk safety prefix", () => {
   const message = autotalk.formatThoughtMemo("still thinking");
   assert.match(message, /^\[AutoTalk\]/);

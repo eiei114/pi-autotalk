@@ -120,6 +120,17 @@ When the agent is already responding:
 
 Use `followUp` for orderly logs. Use `steer` for live brainstorming and course correction.
 
+### Failed sends
+
+A send Pi refuses is reported, not swallowed: AutoTalk shows one warning line and keeps working —
+the memo stays in the editor, the pending empty-editor continuation is not consumed and the next
+interval tries again. The line names the cause, for example
+`AutoTalk could not send the message: E_QUEUE: queue is full`, so a permanent problem (a delivery
+mode Pi no longer accepts) reads differently from a transient one (a host that refused the queue).
+The cause is collapsed to a single line and cut at 200 characters with a trailing `…`; when the
+failure reports no usable message the line stays `AutoTalk could not send the message.`. The memo
+text itself never appears in the warning.
+
 ### Pause
 
 `/autotalk:pause` suspends sending without turning AutoTalk off. The enabled state, the

@@ -7,6 +7,7 @@ import {
   countWords,
   DEFAULT_SETTINGS,
   DELIVERY_MODE_OPTIONS,
+  formatDeliveryFailure,
   formatEmptyPrompt,
   formatMemoPreview,
   formatThoughtMemo,
@@ -87,8 +88,10 @@ export default function (pi: ExtensionAPI) {
       if (idle) pi.sendUserMessage(text);
       else pi.sendUserMessage(text, { deliverAs: settings.deliveryMode });
       return true;
-    } catch {
-      ctx.ui.notify("AutoTalk could not send the message.", "warning");
+    } catch (error) {
+      // The cause is reported, not swallowed: a rejected delivery mode, a session without a UI
+      // and a refused queue are different problems, and only one of them is permanent.
+      ctx.ui.notify(formatDeliveryFailure(error), "warning");
       return false;
     }
   }
