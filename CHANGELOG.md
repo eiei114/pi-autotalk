@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.4 - 2026-12-14
+
+### Fixed
+
+- `/autotalk:on` now clears the pause, so a user who paused AutoTalk and turned it back on sends
+  again instead of staying silently paused behind an `AutoTalk paused` footer. `enable` resets
+  `paused` before `startTimers`, the mirror of `disable`, so turning sending on also ends the pause
+  it is the counterpart of. The command reports which case applied, guarded by `ctx.hasUI` like
+  the sibling commands: `AutoTalk is on. The pause is cleared.` when it ended a pause, and
+  `AutoTalk is already on.` when AutoTalk was already on and unpaused, which now returns before
+  `startTimers` so a repeated command no longer restarts the idle window the user is waiting out.
+  `enable`'s existing resets (`emptyFollowUpPending = false` and the fresh idle window) and the
+  `AutoTalk paused` footer for a genuinely paused run are unchanged; `/autotalk:off` still clears
+  the pause, and the enabled state and pause stay session-scoped with no `settings.json` write.
+- `tests/extension-registration.test.mjs` covers the pause-then-on sequence: the cleared footer,
+  the notice, the fresh idle window with a due tick that sends the memo kept during the pause, the
+  already-on report that leaves the timers alone, and an untouched settings file.
+  README's `Pause` section and command table now document that `/autotalk:on` clears the pause.
+
 ## 0.4.3 - 2026-12-13
 
 ### Fixed
