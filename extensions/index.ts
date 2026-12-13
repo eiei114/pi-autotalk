@@ -205,13 +205,29 @@ export default function (pi: ExtensionAPI) {
     return true;
   }
 
+  /**
+   * Turns sending on, clearing a pause the way `disable` does, since `/autotalk:on` is the other
+   * side of `/autotalk:off`. An already-on run is reported instead of restarted, so a repeated
+   * command never spends the idle window the user is waiting out.
+   */
   function enable(ctx: ExtensionCommandContext): void {
     if (!requireUi(ctx)) return;
 
+    if (enabled && !paused) {
+      ctx.ui.notify("AutoTalk is already on.", "info");
+      return;
+    }
+
+    const wasPaused = paused;
     enabled = true;
+    paused = false;
     emptyFollowUpPending = false;
     startTimers(ctx);
     updateStatus(ctx);
+
+    // The pause is session-scoped state, so the notice says the pause ended rather than reading
+    // like an ordinary start.
+    if (wasPaused) ctx.ui.notify("AutoTalk is on. The pause is cleared.", "info");
   }
 
   function disable(ctx = latestContext): void {

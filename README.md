@@ -41,7 +41,7 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 
 | Command | Purpose |
 |---|---|
-| `/autotalk:on` | Start timed sending. Does not immediately send existing editor text. |
+| `/autotalk:on` | Start timed sending, clearing a pause. Does not immediately send existing editor text. |
 | `/autotalk:off` | Stop timed sending and clear AutoTalk footer status. |
 | `/autotalk:pause` | Suspend sending while keeping the interval, delivery mode and editor buffer. |
 | `/autotalk:resume` | Resume sending after a pause, starting from a fresh 2s idle window. |
@@ -144,9 +144,16 @@ send waits the documented 2 seconds rather than firing immediately. A memo typed
 is then sent once you have stopped typing.
 
 Pause is session-scoped, exactly like the enabled state: `/autotalk:pause` never writes
-`settings.json`, and `/autotalk:off`, session end and the next session start all clear it.
-`/autotalk:pause` while already paused, `/autotalk:resume` while not paused, and
-`/autotalk:pause` while AutoTalk is off each report the current state instead of failing.
+`settings.json`, and `/autotalk:on`, `/autotalk:off`, session end and the next session start all
+clear it.
+
+`/autotalk:on` from the paused state clears the pause together with a fresh idle window, so the
+footer returns to the normal `AutoTalk on 10s followUp` line and the next tick can send again. The
+command says which case applied: `AutoTalk is on. The pause is cleared.` when it ended a pause, and
+`AutoTalk is already on.` when AutoTalk was already on and unpaused, which leaves the timers
+running rather than restarting the idle window. `/autotalk:pause` while already paused,
+`/autotalk:resume` while not paused, and `/autotalk:pause` while AutoTalk is off each report the
+current state instead of failing.
 
 ## AutoTalk message format
 
