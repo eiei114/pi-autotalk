@@ -105,7 +105,8 @@ After that prompt, AutoTalk waits for another memo before sending a new continua
 Asking before a send is opt-in and off by default: `/autotalk:confirm` toggles `confirmBeforeSend`
 and writes it to `settings.json`, leaving the interval, the delivery mode and the running timers
 in place. With it on, each due send opens `Send this AutoTalk memo?` with a one-line preview
-of the memo (line breaks collapsed to spaces, at most 80 characters; a cut preview ends with `…`)
+of the memo (line breaks collapsed to spaces, at most 80 characters; a cut preview ends with `…`
+and cuts on a code-point boundary, so an emoji at the bound is dropped whole rather than split)
 and sends only when you confirm. Cancelling sends
 nothing: the editor text, the pending follow-up state and the timers are untouched, and the next
 interval asks again. The empty-editor continuation prompt is a fixed message, not your text, so it

@@ -308,12 +308,13 @@ ${text}`);
  * Collapses editor text into the one-line preview the send confirmation shows.
  * Line breaks (`\r\n`, `\n`, a lone `\r`, U+2028 and U+2029) become single spaces. Text longer than
  * `MEMO_PREVIEW_MAX_LENGTH` is cut to that length including a trailing `…`, so a multi-line draft
- * still fits one dialog line and a shortened preview is visibly not the whole memo.
+ * still fits one dialog line and a shortened preview is visibly not the whole memo. The cut goes
+ * through `cutCodePoints`, so an emoji at the bound is dropped whole instead of leaving a lone
+ * surrogate for the dialog to render.
  */
 export function formatMemoPreview(text: string): string {
   const singleLine = text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ").trim();
-  if (singleLine.length <= MEMO_PREVIEW_MAX_LENGTH) return singleLine;
-  return `${singleLine.slice(0, MEMO_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
+  return cutCodePoints(singleLine, MEMO_PREVIEW_MAX_LENGTH);
 }
 
 /**
