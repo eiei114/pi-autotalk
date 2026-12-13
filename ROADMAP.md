@@ -2,9 +2,12 @@
 
 ## Current Status: MVP ✅
 
-pi-autotalk 0.1.16 (`package.json`) is a working MVP that has been locally dogfooded.
+pi-autotalk 0.4.4 (`package.json`) is a working MVP that has been locally dogfooded.
 Core functionality is solid; it is not a production service, and the package ships as an
-opt-in Pi extension that stays off until `/autotalk:on`.
+opt-in Pi extension that stays off until `/autotalk:on`. The npm registry still serves
+0.3.0 (`npm view pi-autotalk version`), so `main` is ahead of the published package: a
+merge to `main` is not a publish, and the release is a manual `workflow_dispatch` of
+`.github/workflows/auto-release.yml`.
 
 ## Completed
 
@@ -51,7 +54,8 @@ Every item below is on `main` and names the file or test that proves it.
   and rename` / `a save interrupted at the replace step keeps the previous settings.json
   byte-for-byte`)
 - [x] Enabled state never persisted (starts off every session) — `extensions/index.ts`
-- [x] Six slash commands: `/autotalk:on`, `:off`, `:pause`, `:resume`, `:mode`, `:settings` —
+- [x] Seven slash commands: `/autotalk:on`, `:off`, `:pause`, `:resume`, `:mode`, `:confirm`,
+  `:settings` —
   `extensions/index.ts` (`registerCommand`), `tests/extension-registration.test.mjs`
   (`extension registers AutoTalk commands`)
 - [x] Per-session pause: `/autotalk:pause` suspends sending while keeping the interval, delivery
@@ -74,7 +78,7 @@ Every item below is on `main` and names the file or test that proves it.
   `main` is not published until `.github/workflows/auto-release.yml` is dispatched, and a
   green auto-release run is not proof npm received the package — `docs/release.md`
   (Model, Post-release verification checklist)
-- [x] Pi SDK smoke runs a real Pi host at the pinned `1.6.0` devDependencies and records its
+- [x] Pi SDK smoke runs a real Pi host at the pinned `1.7.0` devDependencies and records its
   cases in `docs/verification/pi-sdk-smoke.json` — `scripts/pi-sdk-smoke.mjs` (`npm run
   smoke:pi`), `tests/curated-report.test.mjs` (report matches the `package.json` pins)
 - [x] Dependabot configured for weekly grouped updates — `.github/dependabot.yml`
@@ -129,4 +133,4 @@ Every item below is on `main` and names the file or test that proves it.
 
 ---
 
-*Last updated: 2026-12-09*
+*Last updated: 2026-12-14*
