@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.3 - 2026-12-13
+
+### Fixed
+
+- The send-confirmation preview is now cut on a code-point boundary, so an emoji at the 80-unit
+  bound is dropped whole instead of leaving a lone surrogate before the `…` in the dialog Pi has
+  to render. `formatMemoPreview` hands its collapsed line to the existing `cutCodePoints` helper
+  that `formatDeliveryFailure` already used, so one cutter owns both bounded lines. Plain-ASCII
+  behaviour is unchanged: text at or under `MEMO_PREVIEW_MAX_LENGTH` is returned untouched, a cut
+  preview still ends with `…` and stays at most 80 UTF-16 units, and the newline collapsing,
+  trimming and dialog question text are as before. The memo that is actually sent and the
+  confirmation flow are unaffected.
+- `tests/autotalk.test.mjs` adds the boundary-with-emoji case, asserting the exact code units and
+  that no lone surrogate survives, and checks the preview equals `cutCodePoints` output for a
+  handful of inputs.
+
 ## 0.4.2 - 2026-12-12
 
 ### Fixed

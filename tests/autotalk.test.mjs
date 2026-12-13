@@ -178,6 +178,51 @@ test("formatMemoPreview collapses newlines and caps the confirmation preview", (
   assert.equal(preview, `${"y".repeat(60)} ${"z".repeat(18)}…`);
 });
 
+/** True when `text` holds a surrogate code unit whose partner is missing. */
+function hasLoneSurrogate(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+        continue;
+      }
+      return true;
+    }
+    if (unit >= 0xdc00 && unit <= 0xdfff) return true;
+  }
+  return false;
+}
+
+test("formatMemoPreview drops a surrogate pair left at the cut instead of splitting it", () => {
+  // 78 units, then the emoji's high and low unit at 78 and 79, then more text: the
+  // 79-unit cut keeps only the high surrogate.
+  const boundaryEmoji = `${"a".repeat(78)}😀tail`;
+  assert.equal(boundaryEmoji.length > autotalk.MEMO_PREVIEW_MAX_LENGTH, true);
+  assert.equal(hasLoneSurrogate(boundaryEmoji.slice(0, autotalk.MEMO_PREVIEW_MAX_LENGTH - 1)), true);
+
+  const preview = autotalk.formatMemoPreview(boundaryEmoji);
+  // The emoji is dropped whole, so the preview is 78 units plus the ellipsis.
+  assert.equal(preview, `${"a".repeat(78)}…`);
+  assert.equal(preview.length, 79);
+  assert.equal(hasLoneSurrogate(preview), false);
+  assert.equal(Buffer.from(preview, "utf8").toString("utf8"), preview);
+
+  // An emoji that starts after the cut is not reached at all.
+  const afterCut = `${"a".repeat(79)}😀tail`;
+  assert.equal(autotalk.formatMemoPreview(afterCut), `${"a".repeat(79)}…`);
+
+  // The preview and the cutter agree: both drop a high surrogate left at the cut.
+  for (const text of [boundaryEmoji, "ab😀cd", "a".repeat(79) + "😀", "😀".repeat(60)]) {
+    const singleLine = text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ").trim();
+    const cut = autotalk.cutCodePoints(singleLine, autotalk.MEMO_PREVIEW_MAX_LENGTH);
+    assert.equal(autotalk.formatMemoPreview(text), cut);
+    assert.equal(cut.length <= autotalk.MEMO_PREVIEW_MAX_LENGTH, true);
+    assert.equal(hasLoneSurrogate(cut), false);
+  }
+});
+
 test("cutCodePoints cuts at the bound without splitting a surrogate pair", () => {
   assert.equal(autotalk.cutCodePoints("abc", 5), "abc");
   assert.equal(autotalk.cutCodePoints("abcde", 5), "abcde");
