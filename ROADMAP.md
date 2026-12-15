@@ -2,10 +2,10 @@
 
 ## Current Status: MVP ✅
 
-pi-autotalk 0.4.4 (`package.json`) is a working MVP that has been locally dogfooded.
+pi-autotalk 0.7.0 (`package.json`) is a working MVP that has been locally dogfooded.
 Core functionality is solid; it is not a production service, and the package ships as an
-opt-in Pi extension that stays off until `/autotalk:on`. The npm registry still serves
-0.3.0 (`npm view pi-autotalk version`), so `main` is ahead of the published package: a
+opt-in Pi extension that stays off until `/autotalk:on`. The npm registry serves
+0.4.4 (`npm view pi-autotalk version`), so `main` is ahead of the published package: a
 merge to `main` is not a publish, and the release is a manual `workflow_dispatch` of
 `.github/workflows/auto-release.yml`.
 
@@ -81,6 +81,17 @@ Every item below is on `main` and names the file or test that proves it.
 - [x] Pi SDK smoke runs a real Pi host at the pinned `1.7.0` devDependencies and records its
   cases in `docs/verification/pi-sdk-smoke.json` — `scripts/pi-sdk-smoke.mjs` (`npm run
   smoke:pi`), `tests/curated-report.test.mjs` (report matches the `package.json` pins)
+- [x] Agent-triggered pull: `autotalk_read_buffer` is a read-only `pi.registerTool` tool that
+  returns the current editor buffer on demand (e.g. "what are you typing?"), bounded at 8,000
+  code points with `truncated: true`, and `available: false` plus a one-line reason when there is
+  no UI or the read fails — `extensions/index.ts` (`registerTool`, `readBufferForTool`),
+  `lib/autotalk.ts` (`BUFFER_TOOL_NAME`, `BUFFER_TEXT_MAX_LENGTH`, `takeCodePoints`,
+  `buildEditorBufferRead`, `formatBufferReadFailure`), `tests/extension-registration.test.mjs`
+  (`extension registers the read-only buffer tool ...`, `a buffer call returns the editor text
+  ...`, `a session without a UI reads as unavailable ...`, `a failing editor read reports why ...`,
+  `a buffer longer than the bound is cut to 8000 code points ...`, `a buffer call leaves the editor
+  buffer byte-identical ...`, `a buffer pull does not touch the timer path ...`),
+  `tests/autotalk.test.mjs` (`takeCodePoints ...`, `buildEditorBufferRead ...`)
 - [x] Dependabot configured for weekly grouped updates — `.github/dependabot.yml`
 - [x] Dependency audit clean for the shipped tree (`npm audit --omit=dev` reports 0
   vulnerabilities; the package has no runtime dependencies). The dev-only tree still carries
@@ -107,9 +118,6 @@ Every item below is on `main` and names the file or test that proves it.
   fragment below the threshold is left in the editor and never sent as a memo — `lib/autotalk.ts`
   (`minWords`, `normalizeMinWords`, `countWords`), `extensions/index.ts` (`tick`, `openSettings`).
   The empty-editor continuation has no memo text and is not gated.
-- [ ] **Agent-triggered pull**: Allow the agent to request the current editor buffer on
-  demand (e.g., "what are you typing?"). Not implemented — no extension tool or hook exposes
-  the buffer.
 - [ ] **Message styling**: Support sending structured content (code blocks, lists) rather
   than plain text only. Not implemented — the editor buffer is sent as plain text.
 
@@ -133,4 +141,4 @@ Every item below is on `main` and names the file or test that proves it.
 
 ---
 
-*Last updated: 2026-12-14*
+*Last updated: 2026-12-15*

@@ -238,6 +238,91 @@ test("cutCodePoints cuts at the bound without splitting a surrogate pair", () =>
   assert.equal(Buffer.from(autotalk.cutCodePoints("ab😀cd", 4), "utf8").toString("utf8"), "ab…");
 });
 
+test("takeCodePoints cuts the buffer at a code-point boundary and never appends a marker", () => {
+  assert.equal(autotalk.BUFFER_TEXT_MAX_LENGTH, 8_000);
+
+  // Shorter than the bound: the exact text, nothing dropped.
+  assert.deepEqual(autotalk.takeCodePoints("abc", 5), { text: "abc", truncated: false });
+  assert.deepEqual(autotalk.takeCodePoints("abcde", 5), { text: "abcde", truncated: false });
+
+  // Longer: an exact prefix of the buffer, with no ellipsis or other marker added to the text.
+  assert.deepEqual(autotalk.takeCodePoints("abcdef", 5), { text: "abcde", truncated: true });
+
+  // "ab😀cd" is a,b,high,low,c,d: cutting 4 UTF-16 units would keep a lone high surrogate, so
+  // the cut walks code points instead and keeps the whole emoji at 3.
+  assert.deepEqual(autotalk.takeCodePoints("ab😀cd", 3), { text: "ab😀", truncated: true });
+  assert.equal(
+    Buffer.from(autotalk.takeCodePoints("ab😀cd", 3).text, "utf8").toString("utf8"),
+    "ab😀",
+  );
+
+  // A zero bound still returns a well-formed empty prefix.
+  assert.deepEqual(autotalk.takeCodePoints("ab", 0), { text: "", truncated: true });
+  assert.deepEqual(autotalk.takeCodePoints("", 0), { text: "", truncated: false });
+});
+
+test("buildEditorBufferRead reports the code-point length and whether it was cut", () => {
+  const short = autotalk.buildEditorBufferRead("typing 😀 a memo");
+  assert.deepEqual(short, {
+    text: "typing 😀 a memo",
+    length: 15,
+    available: true,
+    truncated: false,
+  });
+
+  // An astral character counts as one code point, not as its two UTF-16 units.
+  assert.equal(autotalk.buildEditorBufferRead("😀").length, 1);
+
+  // The default bound is the documented one, and a cut read is flagged instead of silently short.
+  const head = "a".repeat(autotalk.BUFFER_TEXT_MAX_LENGTH - 1);
+  const long = `${head}${"😀".repeat(5)}${"b".repeat(4_000)}`;
+  const read = autotalk.buildEditorBufferRead(long);
+  assert.equal(read.available, true);
+  assert.equal(read.truncated, true);
+  assert.equal(read.length, autotalk.BUFFER_TEXT_MAX_LENGTH);
+  assert.equal(long.startsWith(read.text), true, "the cut text is an exact prefix of the buffer");
+  assert.equal(Buffer.from(read.text, "utf8").toString("utf8"), read.text);
+});
+
+test("an unavailable buffer read carries empty text and a one-line reason, never a throw", () => {
+  assert.equal(autotalk.BUFFER_NO_UI_REASON.includes("\n"), false);
+  const unavailable = autotalk.unavailableEditorBufferRead(autotalk.BUFFER_NO_UI_REASON);
+  assert.deepEqual(unavailable, {
+    text: "",
+    length: 0,
+    available: false,
+    truncated: false,
+    reason: autotalk.BUFFER_NO_UI_REASON,
+  });
+
+  assert.equal(autotalk.BUFFER_READ_FAILED_FALLBACK, "The editor buffer could not be read.");
+  // A readable cause is folded into the fixed prefix of the buffer reason.
+  assert.equal(
+    autotalk.formatBufferReadFailure(new Error("editor is detached")),
+    "The editor buffer could not be read: editor is detached",
+  );
+  assert.equal(
+    autotalk.formatBufferReadFailure(
+      Object.assign(new Error("no editor"), { code: "E_NO_EDITOR" }),
+    ),
+    "The editor buffer could not be read: E_NO_EDITOR: no editor",
+  );
+
+  // No usable cause keeps the fallback text, so the reason is never empty.
+  for (const thrown of [new Error("\n"), { message: 42 }, "boom", 42, null, undefined]) {
+    assert.equal(autotalk.formatBufferReadFailure(thrown), autotalk.BUFFER_READ_FAILED_FALLBACK);
+  }
+
+  // A long cause stays one bounded line, and an emoji at the bound is dropped whole.
+  const longReason = autotalk.formatBufferReadFailure(
+    new Error(`${"x".repeat(180)}😀 trailing text`),
+  );
+  assert.ok(longReason.length <= autotalk.BUFFER_REASON_MAX_LENGTH);
+  assert.doesNotMatch(longReason, /[\r\n\u2028\u2029]/);
+  assert.equal(longReason.endsWith("…"), true);
+  assert.equal(Buffer.from(longReason, "utf8").toString("utf8"), longReason);
+});
+
 test("toSingleLine collapses line breaks into one space", () => {
   assert.equal(autotalk.toSingleLine("a\nb\r\nc"), "a b c");
   assert.equal(autotalk.toSingleLine("  padded\n\n\t text  "), "padded text");

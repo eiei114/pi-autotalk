@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.7.0 - 2026-12-15
+
+### Added
+
+- The agent can now pull the current editor buffer on demand: `autotalk_read_buffer` is registered
+  with `pi.registerTool` (TypeBox `parameters: Type.Object({})`), so "what are you typing?" is
+  answered from the live buffer instead of a pasted copy. The ROADMAP's agent-triggered pull item
+  recorded the gap — AutoTalk read the buffer only on its own timer — and this closes it with one
+  read-only tool rather than a new command, keeping every command argument-free.
+  The result is `{ text, length, available, truncated }` with an optional `reason`:
+  - a call with editor text returns that text with `available: true`, `truncated: false` and
+    `length` equal to the returned text's **code-point** length (`Array.from`, not UTF-16 units);
+  - the response is bounded at `BUFFER_TEXT_MAX_LENGTH` (8,000) code points. `takeCodePoints`
+    walks the text with `for...of` and returns an exact prefix, so an emoji or other astral
+    character at the bound is dropped whole instead of leaving a lone surrogate (the same failure
+    the confirmation preview and the delivery warning already fixed) and no marker is appended,
+    because `truncated: true` carries the signal;
+  - an empty editor returns empty text with `available: true`;
+  - a session without a UI returns `available: false`, empty text and `BUFFER_NO_UI_REASON`, and a
+    failing editor read returns `available: false`, empty text and one bounded one-line reason
+    (`formatBufferReadFailure`, 200 units, an emoji at the bound dropped whole) — never a thrown
+    error, and a host that answers with something other than text is treated the same way;
+  - reading is deliberate and read-only: the tool needs no `enabled` state, so a pull works with
+    AutoTalk off, and it touches nothing the timer path owns — `observeEditor`, the typing guard,
+    the slash guard, the safe clear and the empty-editor follow-up are unchanged, no snapshot is
+    stored, no timer is started or stopped, and nothing is sent, cleared or written after the read.
+    The description states all of this, and that the text is never written to a file or sent
+    anywhere except back in the tool result.
+  No setting and no command were added. README gains a Tools section next to the commands table
+  (a tool, not a slash command) plus the read-only promise, and its pinned npm install example now
+  names the version npm actually publishes (`0.4.4`). `typebox` stays a Pi-provided module, which
+  Pi's extension loader aliases; it is pinned in `devDependencies` (`1.3.27`) so typecheck and the
+  tests resolve the same schema implementation. `tests/extension-registration.test.mjs` covers
+  registration and the description, the four outcomes, the code-point cut and the unchanged
+  buffer/timer path; `tests/autotalk.test.mjs` covers the pure helpers.
+
 ## 0.6.0 - 2026-12-15
 
 ### Added

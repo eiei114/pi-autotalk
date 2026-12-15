@@ -49,6 +49,32 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 | `/autotalk:confirm` | Toggle the confirmation that asks before each memo send (off by default). |
 | `/autotalk:settings` | Configure interval seconds, delivery mode, minimum words and memo template. |
 
+## Tools
+
+One agent-facing tool sits next to the commands. It is a **tool, not a slash command**: you
+never type it, the agent calls it when you ask about what you are writing.
+
+| Tool | Purpose |
+|---|---|
+| `autotalk_read_buffer` | Read the text currently in the Pi editor buffer, so "what are you typing?" is answered from the buffer instead of a pasted copy. |
+
+A pull is deliberate and read-only:
+
+- it never clears, edits or replaces the buffer, never writes the text to a file and never sends
+  it anywhere except back in the tool result;
+- it does not depend on AutoTalk being on, and it starts no timer, stops no timer and rewrites
+  no status line, so a pull never consumes a memo the timer was about to send;
+- it takes no arguments;
+- it returns at most 8,000 characters (code points) of text, cut on a code-point boundary so an
+  emoji at the bound is dropped whole and never split, with `truncated: true` when the buffer was
+  longer than that;
+- an empty editor returns empty text with `available: true`;
+- a session without an interactive UI, or an editor that cannot be read, returns `available: false`
+  with empty text and a one-line reason instead of an error, so a pull never fails a turn.
+
+The result carries `text`, `length` (the code-point length of the returned text), `available` and
+`truncated`.
+
 ## Behavior details
 
 ### Sending interval
@@ -255,10 +281,10 @@ To pin a version you have tested, pass it exactly. Pi does not re-check an
 exact pinned version against the registry on start or `/reload`:
 
 ```bash
-pi install npm:pi-autotalk@0.1.14
+pi install npm:pi-autotalk@0.4.4
 ```
 
-`0.1.14` is the version npm publishes today; `npm view pi-autotalk version`
+`0.4.4` is the version npm publishes today; `npm view pi-autotalk version`
 prints the current one. Pin a published version, not the version in
 `package.json`: a version merged to `main` is not published by that merge.
 Releasing is a manual maintainer step that dispatches
@@ -315,8 +341,8 @@ Useful commands:
 
 | Path | Purpose |
 |---|---|
-| `extensions/index.ts` | Pi extension entrypoint and command/timer wiring. |
-| `lib/autotalk.ts` | Settings validation, persistence, and message formatting helpers. |
+| `extensions/index.ts` | Pi extension entrypoint and command/tool/timer wiring. |
+| `lib/autotalk.ts` | Settings validation, persistence, and message/buffer-read helpers. |
 | `docs/` | Release and publishing docs. |
 | `README.md`, `LICENSE`, `CHANGELOG.md`, `SECURITY.md` | Package documentation, licence, changelog and security policy. |
 
@@ -373,7 +399,9 @@ Safety choices in the MVP:
 - frames messages as thought memos, not direct execution requests;
 - accepts no free-form prompt text: `memoTemplate` is a closed three-value choice, so a memo can
   never become an arbitrary instruction to the agent;
-- asks the agent not to edit files, run commands, or send external requests unless explicitly requested.
+- asks the agent not to edit files, run commands, or send external requests unless explicitly requested;
+- exposes the buffer to the agent only through the read-only `autotalk_read_buffer` tool, which
+  never clears, edits or sends the buffer and works whether or not AutoTalk is on.
 
 Pi packages can execute code with your local permissions. Review extensions before installing third-party packages.
 
