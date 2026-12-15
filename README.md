@@ -42,7 +42,7 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 | Command | Purpose |
 |---|---|
 | `/autotalk:on` | Start timed sending, clearing a pause. Does not immediately send existing editor text. |
-| `/autotalk:off` | Stop timed sending and clear AutoTalk footer status. |
+| `/autotalk:off` | Stop timed sending and clear the AutoTalk footer status and editor widget. |
 | `/autotalk:pause` | Suspend sending while keeping the interval, delivery mode and editor buffer. |
 | `/autotalk:resume` | Resume sending after a pause, starting from a fresh 2s idle window. |
 | `/autotalk:mode` | Select busy-agent delivery mode: `followUp` or `steer`. |
@@ -132,11 +132,21 @@ The cause is collapsed to a single line and cut at 200 characters with a trailin
 failure reports no usable message the line stays `AutoTalk could not send the message.`. The memo
 text itself never appears in the warning.
 
+### AutoTalk indicator
+
+While AutoTalk is on, its state is shown in two places from one line, so the footer and the line
+just above the editor never disagree: the footer status reads `AutoTalk on 10s followUp`, and the
+same single line sits as a widget above the editor, next to the text you are writing. The widget
+is display-only: it takes no focus, intercepts no keys and carries no editor text, so it never
+changes what a send contains. Both surfaces are cleared by `/autotalk:off`, by the end of a
+session and by the next session start, so a stale `AutoTalk on` line cannot outlive the run it
+belonged to.
+
 ### Pause
 
 `/autotalk:pause` suspends sending without turning AutoTalk off. The enabled state, the
 interval, the delivery mode and the editor buffer are all kept, so nothing you typed during the
-pause is lost or sent. While paused the footer reads `AutoTalk paused` instead of
+pause is lost or sent. While paused both surfaces read `AutoTalk paused` instead of
 `AutoTalk on 10s followUp`.
 
 `/autotalk:resume` clears the pause and restarts the timers from a fresh idle window, so the first

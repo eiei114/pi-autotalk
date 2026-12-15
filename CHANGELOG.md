@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0 - 2026-12-15
+
+### Added
+
+- AutoTalk now shows its state on the editor, not only in the footer. While AutoTalk is on, one
+  line sits as a widget above the editor at the single stable key `autotalk`, so someone typing
+  into the buffer sees that the buffer will be sent without looking away from it. Both surfaces
+  are composed by the same `statusLine` helper inside `updateStatus`, so the widget reads exactly
+  the footer line (`AutoTalk on 10s followUp`, or `AutoTalk paused` under a pause) with the same
+  `theme.fg` accent and dim colouring and the two can never disagree on wording. The widget is a
+  one-line `string[]` at the default `aboveEditor` placement: it is display-only, takes no focus,
+  intercepts no keys, carries no editor text and adds no setting or command. `/autotalk:off`,
+  `session_start`, the `session_shutdown` path and every state where AutoTalk is not enabled clear
+  it with `setWidget("autotalk", undefined)`, so a stale `AutoTalk on` line cannot outlive its
+  session. One key is used for every state instead of a per-state key, so no earlier line is left
+  behind. The footer status line is unchanged: this is an added surface, not a replacement.
+- `tests/extension-registration.test.mjs` records widget writes in every `ctx.ui` mock next to the
+  status writes they accompany, and asserts on one widget key across the whole extension plus the
+  set on `/autotalk:on`, the `AutoTalk paused` line on `/autotalk:pause`, the return to the on line
+  on `/autotalk:resume`, and the clear on `/autotalk:off`, a new `session_start` and the session end
+  path, with the widget line equal to the footer line in each state and no editor text in any
+  line. Existing footer-status assertions pass unchanged. README's indicator and pause sections
+  and the `/autotalk:off` command row now document the widget line.
+
 ## 0.4.4 - 2026-12-14
 
 ### Fixed
