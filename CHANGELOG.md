@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0 - 2026-12-15
+
+### Added
+
+- Thought-memo instruction sets are now selectable: `memoTemplate` adds `expand` (the
+  unchanged default), `summarise` and `japanese` to `AutoTalkSettings`, `DEFAULT_SETTINGS` and
+  `settings.json`, and `/autotalk:settings` asks for the template next to the interval, the
+  delivery mode and the minimum words. `formatThoughtMemo(text, template)` builds the memo from
+  one of three fixed instruction bodies: `summarise` swaps only the second instruction line, and
+  `japanese` carries the header, instruction and safety lines in Japanese. The `[AutoTalk]` tag
+  line, the `--- Thought memo ---` marker and the editor text below it stay byte-identical across
+  all three, so the memo remains recognisable in a transcript whatever the user chose. A closed
+  enum is accepted on purpose: no arbitrary prompt text reaches the agent. A settings file written
+  before this change has no `memoTemplate` and keeps sending today's exact bytes, and a
+  hand-edited value such as `"memoTemplate": 42` keeps the `expand` fallback and reports one
+  warning line at session start naming the field, the value that was read and the fallback in use,
+  exactly like `minWords` and `intervalSec`. `/autotalk:settings` reports the saved value in its
+  confirmation, and cancelling the template prompt saves nothing and leaves the previous template
+  active. The empty-editor continuation prompt is unchanged. README's "AutoTalk message format"
+  and "Settings persistence" sections list the three templates, the shared tag/marker contract
+  and the fallback; `tests/autotalk.test.mjs` covers the default-memo golden case, the two
+  alternates, the closed-enum validation and the rejected value, and
+  `tests/extension-registration.test.mjs` covers the settings prompt, the confirmation, a cancelled
+  template prompt and the template each sent memo carries.
+
 ## 0.5.0 - 2026-12-15
 
 ### Added

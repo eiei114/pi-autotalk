@@ -47,6 +47,8 @@ const rpcArgs = [piCli, "--offline", "--no-session", "--no-tools", "--no-extensi
   "--no-context-files", "--no-prompt-templates", "--no-mcp", "-e", ".", "--mode", "rpc"];
 const PROBE_TIMEOUT_MS = 15_000;
 const CLEANUP_GRACE_MS = 1_000;
+/** The memo-template prompt `/autotalk:settings` asks after the minimum-word prompt. */
+const MEMO_TEMPLATE_PROMPT_PATTERN = /AutoTalk memo template/;
 // Out-of-range interval used to exercise AutoTalk's own validation branch.
 const INVALID_INTERVAL_INPUT = "999";
 // Known-valid settings seeded for the error case so it never depends on another Pi host.
@@ -105,7 +107,12 @@ function runPiRpc({ promptIds = [], malformed = false, inputValues = {} }) {
 
     function handleRecord(record) {
       if (record?.type === "extension_ui_request" && ["input", "select"].includes(record.method)) {
-        const fallback = record.method === "input" ? "15" : "steer";
+        // Each select is answered with a value AutoTalk accepts for that prompt: the delivery-mode
+        // prompt takes a mode, and the memo-template prompt takes a template. Answering the template
+        // prompt with a delivery mode would cancel `/autotalk:settings` before it saved anything.
+        const fallback = record.method === "input"
+          ? "15"
+          : MEMO_TEMPLATE_PROMPT_PATTERN.test(record.title ?? "") ? "japanese" : "steer";
         const value = inputValues[activePromptId] ?? fallback;
         if (record.method === "input") {
           uiInputs.push({ promptId: activePromptId ?? null, title: record.title ?? null, value });

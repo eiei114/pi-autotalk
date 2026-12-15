@@ -56,6 +56,7 @@ test("normalizeInterval keeps accepting real numbers from persisted settings", (
     deliveryMode: "followUp",
     confirmBeforeSend: false,
     minWords: 1,
+    memoTemplate: "expand",
   });
 });
 
@@ -65,12 +66,14 @@ test("normalizeSettings falls back for invalid values", () => {
     deliveryMode: "steer",
     confirmBeforeSend: false,
     minWords: 1,
+    memoTemplate: "expand",
   });
   assert.deepEqual(autotalk.normalizeSettings({ intervalSec: 2, deliveryMode: "bad" }), {
     intervalSec: autotalk.DEFAULT_INTERVAL_SEC,
     deliveryMode: "followUp",
     confirmBeforeSend: false,
     minWords: 1,
+    memoTemplate: "expand",
   });
 });
 
@@ -344,6 +347,97 @@ test("DELIVERY_MODE_OPTIONS lists supported delivery modes", () => {
   }
 });
 
+/**
+ * The whole memo for the default template, asserted byte-for-byte.
+ * This is the golden case: a settings file written before `memoTemplate` existed must keep sending
+ * exactly these bytes.
+ */
+const DEFAULT_MEMO_GOLDEN = `[AutoTalk]
+This is an automatically sent user thought memo.
+Expand the ideas, organize the key points, and ask one follow-up question.
+Unless explicitly requested, do not edit files, run commands, or send external messages.
+
+--- Thought memo ---
+still thinking`;
+
+test("memoTemplate defaults to expand and the default memo is unchanged byte-for-byte", () => {
+  assert.equal(autotalk.DEFAULT_SETTINGS.memoTemplate, "expand");
+  assert.equal(autotalk.DEFAULT_MEMO_TEMPLATE, "expand");
+  assert.deepEqual(autotalk.MEMO_TEMPLATE_OPTIONS, ["expand", "summarise", "japanese"]);
+  assert.equal(autotalk.THOUGHT_MEMO_MARKER, "--- Thought memo ---");
+
+  // Absent is the documented default, so a settings file from before the setting still works.
+  assert.equal(autotalk.normalizeSettings({}).memoTemplate, "expand");
+  assert.equal(autotalk.normalizeSettings({ intervalSec: 20, deliveryMode: "steer" }).memoTemplate, "expand");
+
+  // Default template argument, explicit default and persisted default all send the same bytes.
+  assert.equal(autotalk.formatThoughtMemo("still thinking"), DEFAULT_MEMO_GOLDEN);
+  assert.equal(autotalk.formatThoughtMemo("still thinking", "expand"), DEFAULT_MEMO_GOLDEN);
+  assert.equal(
+    autotalk.formatThoughtMemo("still thinking", autotalk.normalizeSettings({}).memoTemplate),
+    DEFAULT_MEMO_GOLDEN,
+  );
+});
+
+test("summarise and japanese change only the instruction lines", () => {
+  const memo = "rough idea";
+  const summarise = autotalk.formatThoughtMemo(memo, "summarise");
+  const japanese = autotalk.formatThoughtMemo(memo, "japanese");
+
+  // The tag line and the memo marker are shared: the memo stays recognisable in a transcript.
+  for (const [template, text] of [
+    ["summarise", summarise],
+    ["japanese", japanese],
+  ]) {
+    assert.equal(text.startsWith(`${autotalk.AUTOTALK_PREFIX}\n`), true, `${template} keeps the tag`);
+    assert.equal(text.endsWith(`\n\n${autotalk.THOUGHT_MEMO_MARKER}\n${memo}`), true, `${template} keeps the marker and editor text`);
+  }
+
+  assert.notEqual(summarise, DEFAULT_MEMO_GOLDEN.replace("still thinking", memo));
+  assert.notEqual(japanese, DEFAULT_MEMO_GOLDEN.replace("still thinking", memo));
+  assert.notEqual(summarise, japanese);
+  // Only the instruction sentences differ: the shared tag, marker and editor line are identical.
+  const tail = (text) => text.slice(text.indexOf(`${autotalk.THOUGHT_MEMO_MARKER}\n`));
+  const expectedTail = `${autotalk.THOUGHT_MEMO_MARKER}\n${memo}`;
+  assert.equal(tail(summarise), expectedTail);
+  assert.equal(tail(japanese), expectedTail);
+  const instructionBlock = (text) => text.split(`\n\n${autotalk.THOUGHT_MEMO_MARKER}`)[0];
+  assert.notEqual(instructionBlock(summarise), instructionBlock(japanese));
+  assert.match(summarise, /Summarise the ideas/);
+  // The Japanese template carries Japanese instructions, not a transliterated English prompt.
+  assert.match(japanese, /アイデアを広げ/);
+  assert.doesNotMatch(japanese, /Expand the ideas/);
+});
+
+test("isMemoTemplate accepts only the closed template enum", () => {
+  for (const template of autotalk.MEMO_TEMPLATE_OPTIONS) {
+    assert.equal(autotalk.isMemoTemplate(template), true);
+  }
+  for (const value of ["", "expand ", "Expand", "summary", "ja", undefined, null, 42, true, [], {}]) {
+    assert.equal(autotalk.isMemoTemplate(value), false, `${JSON.stringify(value)} is not a template`);
+  }
+});
+
+test("an unknown memoTemplate warns once and falls back to expand", () => {
+  // A non-string value from a hand-edited file is the case the fallback exists for.
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ memoTemplate: 42 }).warnings, [
+    'memoTemplate: expected "expand", "summarise", "japanese", got 42; using "expand"',
+  ]);
+  assert.equal(autotalk.normalizeSettings({ memoTemplate: 42 }).memoTemplate, "expand");
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({ memoTemplate: "summary" }).warnings, [
+    'memoTemplate: expected "expand", "summarise", "japanese", got "summary"; using "expand"',
+  ]);
+  assert.equal(autotalk.normalizeSettings({ memoTemplate: "summary" }).memoTemplate, "expand");
+  // A rejected value still produces exactly one warning line, not one per sibling field.
+  assert.equal(autotalk.normalizeSettingsWithReport({ memoTemplate: null }).warnings.length, 1);
+  // An absent key is the documented default, not a rejected value.
+  assert.deepEqual(autotalk.normalizeSettingsWithReport({}).warnings, []);
+  for (const template of autotalk.MEMO_TEMPLATE_OPTIONS) {
+    assert.deepEqual(autotalk.normalizeSettingsWithReport({ memoTemplate: template }).warnings, []);
+    assert.equal(autotalk.normalizeSettings({ memoTemplate: template }).memoTemplate, template);
+  }
+});
+
 test("loadSettings falls back to defaults when persisted JSON is malformed", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
   const settingsPath = join(dir, "settings.json");
@@ -363,6 +457,7 @@ test("normalizeSettingsWithReport names each rejected persisted value", () => {
       deliveryMode: "followUp",
       confirmBeforeSend: false,
       minWords: 1,
+      memoTemplate: "expand",
     },
     warnings: [
       "intervalSec: expected an integer from 5 to 120 seconds, got 3; using 10",
@@ -370,12 +465,24 @@ test("normalizeSettingsWithReport names each rejected persisted value", () => {
     ],
   });
   assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 7, deliveryMode: "steer" }), {
-    settings: { intervalSec: 7, deliveryMode: "steer", confirmBeforeSend: false, minWords: 1 },
+    settings: {
+      intervalSec: 7,
+      deliveryMode: "steer",
+      confirmBeforeSend: false,
+      minWords: 1,
+      memoTemplate: "expand",
+    },
     warnings: [],
   });
   // Absent keys are not rejections: they fall back to the documented default silently.
   assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: 20 }), {
-    settings: { intervalSec: 20, deliveryMode: "followUp", confirmBeforeSend: false, minWords: 1 },
+    settings: {
+      intervalSec: 20,
+      deliveryMode: "followUp",
+      confirmBeforeSend: false,
+      minWords: 1,
+      memoTemplate: "expand",
+    },
     warnings: [],
   });
   assert.deepEqual(autotalk.normalizeSettingsWithReport({ intervalSec: "nope" }).warnings, [
@@ -411,7 +518,13 @@ test("loadSettingsWithReport warns on rejected values and stays silent when the 
       "utf8",
     );
     assert.deepEqual(await autotalk.loadSettingsWithReport(settingsPath), {
-      settings: { intervalSec: 30, deliveryMode: "steer", confirmBeforeSend: true, minWords: 1 },
+      settings: {
+        intervalSec: 30,
+        deliveryMode: "steer",
+        confirmBeforeSend: true,
+        minWords: 1,
+        memoTemplate: "expand",
+      },
       warnings: [],
     });
 
@@ -439,7 +552,13 @@ test("a settings file from 0.1.16 without minWords loads as the default", async 
     await writeFile(settingsPath, '{\n  "intervalSec": 20,\n  "deliveryMode": "steer"\n}\n', "utf8");
 
     assert.deepEqual(await autotalk.loadSettingsWithReport(settingsPath), {
-      settings: { intervalSec: 20, deliveryMode: "steer", confirmBeforeSend: false, minWords: 1 },
+      settings: {
+        intervalSec: 20,
+        deliveryMode: "steer",
+        confirmBeforeSend: false,
+        minWords: 1,
+        memoTemplate: "expand",
+      },
       warnings: [],
     });
 
@@ -447,7 +566,7 @@ test("a settings file from 0.1.16 without minWords loads as the default", async 
     await autotalk.saveSettings(await autotalk.loadSettings(settingsPath), settingsPath);
     assert.equal(
       await readFile(settingsPath, "utf8"),
-      '{\n  "intervalSec": 20,\n  "deliveryMode": "steer",\n  "confirmBeforeSend": false,\n  "minWords": 1\n}\n',
+      '{\n  "intervalSec": 20,\n  "deliveryMode": "steer",\n  "confirmBeforeSend": false,\n  "minWords": 1,\n  "memoTemplate": "expand"\n}\n',
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -479,7 +598,13 @@ function recordingWriter(overrides = {}) {
 test("saveSettings replaces settings.json through a sibling temporary file and rename", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-autotalk-"));
   const settingsPath = join(dir, "settings.json");
-  const settings = { intervalSec: 45, deliveryMode: "steer", confirmBeforeSend: true, minWords: 3 };
+  const settings = {
+    intervalSec: 45,
+    deliveryMode: "steer",
+    confirmBeforeSend: true,
+    minWords: 3,
+    memoTemplate: "japanese",
+  };
   const { calls, writer } = recordingWriter();
 
   try {
@@ -538,6 +663,7 @@ test("a save interrupted at the replace step keeps the previous settings.json by
       deliveryMode: "steer",
       confirmBeforeSend: false,
       minWords: 1,
+      memoTemplate: "expand",
     });
     assert.equal(calls.unlinks, 1, "the temporary file must be removed when the replace fails");
     assert.deepEqual(
@@ -583,7 +709,13 @@ test("saveSettings writes readable global settings JSON", async () => {
 
   try {
     await autotalk.saveSettings(
-      { intervalSec: 15, deliveryMode: "steer", confirmBeforeSend: true, minWords: 1 },
+      {
+        intervalSec: 15,
+        deliveryMode: "steer",
+        confirmBeforeSend: true,
+        minWords: 1,
+        memoTemplate: "summarise",
+      },
       settingsPath,
     );
     const saved = JSON.parse(await readFile(settingsPath, "utf8"));
@@ -592,12 +724,14 @@ test("saveSettings writes readable global settings JSON", async () => {
       deliveryMode: "steer",
       confirmBeforeSend: true,
       minWords: 1,
+      memoTemplate: "summarise",
     });
     assert.deepEqual(await autotalk.loadSettings(settingsPath), {
       intervalSec: 15,
       deliveryMode: "steer",
       confirmBeforeSend: true,
       minWords: 1,
+      memoTemplate: "summarise",
     });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -629,7 +763,7 @@ test("settings persistence matches the documented path and file shape", async ()
   );
   assert.deepEqual(
     Object.keys(documented),
-    ["intervalSec", "deliveryMode", "confirmBeforeSend", "minWords"],
+    ["intervalSec", "deliveryMode", "confirmBeforeSend", "minWords", "memoTemplate"],
     "the documented keys must follow the AutoTalkSettings declaration order",
   );
 
@@ -666,10 +800,11 @@ test("settings persistence matches the documented path and file shape", async ()
       deliveryMode: "steer",
       confirmBeforeSend: false,
       minWords: 1,
+      memoTemplate: "expand",
     });
     assert.deepEqual(
       Object.keys(normalized),
-      ["intervalSec", "deliveryMode", "confirmBeforeSend", "minWords"],
+      ["intervalSec", "deliveryMode", "confirmBeforeSend", "minWords", "memoTemplate"],
       "normalizeSettings must drop keys the interface does not declare",
     );
     assert.deepEqual(await autotalk.loadSettings(unknownKeyPath), {
@@ -677,10 +812,17 @@ test("settings persistence matches the documented path and file shape", async ()
       deliveryMode: "steer",
       confirmBeforeSend: false,
       minWords: 1,
+      memoTemplate: "expand",
     });
 
     await autotalk.saveSettings(
-      { intervalSec: 30, deliveryMode: "steer", confirmBeforeSend: false, minWords: 5 },
+      {
+        intervalSec: 30,
+        deliveryMode: "steer",
+        confirmBeforeSend: false,
+        minWords: 5,
+        memoTemplate: "summarise",
+      },
       settingsPath,
     );
     assert.deepEqual(await autotalk.loadSettings(settingsPath), {
@@ -688,6 +830,7 @@ test("settings persistence matches the documented path and file shape", async ()
       deliveryMode: "steer",
       confirmBeforeSend: false,
       minWords: 5,
+      memoTemplate: "summarise",
     });
   } finally {
     await rm(dir, { recursive: true, force: true });

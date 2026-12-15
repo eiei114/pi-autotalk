@@ -5,8 +5,15 @@ import { basename, dirname, join } from "node:path";
 
 export type DeliveryMode = "followUp" | "steer";
 
+/** The instruction set AutoTalk asks the agent to follow for a thought memo. */
+export type MemoTemplate = "expand" | "summarise" | "japanese";
+
 export const DELIVERY_MODE_OPTIONS: readonly DeliveryMode[] = ["followUp", "steer"];
+export const MEMO_TEMPLATE_OPTIONS: readonly MemoTemplate[] = ["expand", "summarise", "japanese"];
+export const DEFAULT_MEMO_TEMPLATE: MemoTemplate = "expand";
 export const AUTOTALK_PREFIX = "[AutoTalk]";
+/** The marker line every memo carries, so the memo body stays recognisable in a transcript. */
+export const THOUGHT_MEMO_MARKER = "--- Thought memo ---";
 
 export interface AutoTalkSettings {
   intervalSec: number;
@@ -18,6 +25,11 @@ export interface AutoTalkSettings {
    * `1` (the default) keeps the original behaviour: any non-empty editor text is sent.
    */
   minWords: number;
+  /**
+   * Which instruction set a thought memo carries. `expand` (the default) keeps the original
+   * wording, so a settings file written before this setting still sends the same memo.
+   */
+  memoTemplate: MemoTemplate;
 }
 
 export const DEFAULT_INTERVAL_SEC = 10;
@@ -34,6 +46,7 @@ export const DEFAULT_SETTINGS: AutoTalkSettings = {
   deliveryMode: "followUp",
   confirmBeforeSend: false,
   minWords: DEFAULT_MIN_WORDS,
+  memoTemplate: DEFAULT_MEMO_TEMPLATE,
 };
 
 /** Longest preview the send confirmation dialog shows for one memo. */
@@ -59,6 +72,11 @@ export function getSettingsPath(): string {
 /** Returns true when `value` is a supported AutoTalk delivery mode. */
 export function isDeliveryMode(value: unknown): value is DeliveryMode {
   return value === "followUp" || value === "steer";
+}
+
+/** Returns true when `value` is a supported auto-talk memo template. */
+export function isMemoTemplate(value: unknown): value is MemoTemplate {
+  return value === "expand" || value === "summarise" || value === "japanese";
 }
 
 /**
@@ -103,6 +121,7 @@ export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsRep
     deliveryMode?: unknown;
     confirmBeforeSend?: unknown;
     minWords?: unknown;
+    memoTemplate?: unknown;
   };
   const warnings: string[] = [];
 
@@ -145,12 +164,24 @@ export function normalizeSettingsWithReport(value: unknown): AutoTalkSettingsRep
     );
   }
 
+  const memoTemplate = isMemoTemplate(candidate.memoTemplate)
+    ? candidate.memoTemplate
+    : DEFAULT_SETTINGS.memoTemplate;
+  if (!isMemoTemplate(candidate.memoTemplate) && "memoTemplate" in candidate) {
+    warnings.push(
+      `memoTemplate: expected ${MEMO_TEMPLATE_OPTIONS.map((template) => `"${template}"`).join(", ")}, ` +
+        `got ${formatRejectedValue(candidate.memoTemplate)}; ` +
+        `using "${DEFAULT_SETTINGS.memoTemplate}"`,
+    );
+  }
+
   return {
     settings: {
       intervalSec: intervalSec ?? DEFAULT_SETTINGS.intervalSec,
       deliveryMode,
       confirmBeforeSend,
       minWords: minWords ?? DEFAULT_SETTINGS.minWords,
+      memoTemplate,
     },
     warnings,
   };
@@ -294,13 +325,37 @@ export function withAutoTalkPrefix(body: string): string {
 ${body}`;
 }
 
-/** Wraps editor text in the AutoTalk thought-memo prompt sent to the agent. */
-export function formatThoughtMemo(text: string): string {
-  return withAutoTalkPrefix(`This is an automatically sent user thought memo.
+/**
+ * The instruction sentences each memo template sends.
+ * `expand` is the original wording and is never reworded; the alternates change what the agent is
+ * asked to do and nothing else, so the `[AutoTalk]` tag, the memo marker and the editor text stay
+ * byte-identical across all three.
+ */
+const MEMO_TEMPLATE_BODIES: Record<MemoTemplate, string> = {
+  expand: `This is an automatically sent user thought memo.
 Expand the ideas, organize the key points, and ask one follow-up question.
-Unless explicitly requested, do not edit files, run commands, or send external messages.
+Unless explicitly requested, do not edit files, run commands, or send external messages.`,
+  summarise: `This is an automatically sent user thought memo.
+Summarise the ideas into the key points, and ask one follow-up question.
+Unless explicitly requested, do not edit files, run commands, or send external messages.`,
+  japanese: `これは自動送信されたユーザーの思考メモです。
+アイデアを広げ、要点を整理して、フォローアップの質問を1つしてください。
+明示的に指示されない限り、ファイルの編集、コマンドの実行、外部へのメッセージ送信は行わないでください。`,
+};
 
---- Thought memo ---
+/**
+ * Wraps editor text in the AutoTalk thought-memo prompt sent to the agent.
+ * `template` selects the instruction sentences; an unexpected value at runtime falls back to the
+ * default template instead of sending a memo without instructions.
+ */
+export function formatThoughtMemo(
+  text: string,
+  template: MemoTemplate = DEFAULT_MEMO_TEMPLATE,
+): string {
+  const body = MEMO_TEMPLATE_BODIES[template] ?? MEMO_TEMPLATE_BODIES[DEFAULT_MEMO_TEMPLATE];
+  return withAutoTalkPrefix(`${body}
+
+${THOUGHT_MEMO_MARKER}
 ${text}`);
 }
 

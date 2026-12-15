@@ -5,6 +5,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   countWords,
+  DEFAULT_MEMO_TEMPLATE,
   DEFAULT_SETTINGS,
   DELIVERY_MODE_OPTIONS,
   formatDeliveryFailure,
@@ -13,8 +14,10 @@ import {
   formatThoughtMemo,
   IDLE_BEFORE_SEND_MS,
   isDeliveryMode,
+  isMemoTemplate,
   loadSettingsWithReport,
   MAX_WORDS,
+  MEMO_TEMPLATE_OPTIONS,
   MIN_WORDS,
   normalizeInterval,
   normalizeMinWords,
@@ -22,6 +25,7 @@ import {
   WATCH_EDITOR_MS,
   type AutoTalkSettings,
   type DeliveryMode,
+  type MemoTemplate,
 } from "../lib/autotalk.ts";
 
 type Timer = ReturnType<typeof setInterval>;
@@ -170,7 +174,7 @@ export default function (pi: ExtensionAPI) {
         if (!confirmed) return;
       }
 
-      if (!trySendUserMessage(ctx, formatThoughtMemo(textToSend))) return;
+      if (!trySendUserMessage(ctx, formatThoughtMemo(textToSend, settings.memoTemplate))) return;
       emptyFollowUpPending = true;
 
       if (ctx.ui.getEditorText() === textToSend) {
@@ -196,6 +200,17 @@ export default function (pi: ExtensionAPI) {
   ): Promise<DeliveryMode | undefined> {
     const choice = await ctx.ui.select("AutoTalk delivery mode:", [...DELIVERY_MODE_OPTIONS]);
     return isDeliveryMode(choice) ? choice : undefined;
+  }
+
+  /**
+   * Asks which memo template to send. A cancelled select returns `undefined`, and so does an
+   * answer outside the closed enum, so the previous template stays active either way.
+   */
+  async function promptMemoTemplate(
+    ctx: ExtensionCommandContext,
+  ): Promise<MemoTemplate | undefined> {
+    const choice = await ctx.ui.select("AutoTalk memo template:", [...MEMO_TEMPLATE_OPTIONS]);
+    return isMemoTemplate(choice) ? choice : undefined;
   }
 
   /**
@@ -338,11 +353,28 @@ export default function (pi: ExtensionAPI) {
       return;
     }
 
-    await applySettings(
-      { intervalSec, deliveryMode, confirmBeforeSend: settings.confirmBeforeSend, minWords },
+    const memoTemplate = await promptMemoTemplate(ctx);
+    if (!memoTemplate) return;
+
+    const applied = await applySettings(
+      {
+        intervalSec,
+        deliveryMode,
+        confirmBeforeSend: settings.confirmBeforeSend,
+        minWords,
+        memoTemplate,
+      },
       ctx,
       true,
     );
+    // The confirmation restates the whole saved setting, so the template that is now in effect is
+    // named instead of implied by the prompt that was answered.
+    if (applied) {
+      ctx.ui.notify(
+        `AutoTalk settings saved: interval ${intervalSec}s, ${deliveryMode}, minimum ${minWords} words, ${memoTemplate} memo template.`,
+        "info",
+      );
+    }
   }
 
   pi.on("session_start", async (_event, ctx) => {
@@ -410,7 +442,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("autotalk:settings", {
-    description: "Configure interval, delivery mode and minimum words",
+    description: "Configure interval, delivery mode, minimum words and memo template",
     handler: async (_args, ctx) => {
       await openSettings(ctx);
     },
