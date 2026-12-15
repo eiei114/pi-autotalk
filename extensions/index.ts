@@ -26,6 +26,11 @@ import {
 
 type Timer = ReturnType<typeof setInterval>;
 
+// One stable widget key for every state: a per-state key would leave the earlier line behind, and
+// the state itself lives in the line instead.
+const WIDGET_KEY = "autotalk";
+const WIDGET_PLACEMENT = "aboveEditor" as const;
+
 export default function (pi: ExtensionAPI) {
   let settings: AutoTalkSettings = { ...DEFAULT_SETTINGS };
   let enabled = false;
@@ -38,29 +43,40 @@ export default function (pi: ExtensionAPI) {
   let emptyFollowUpPending = false;
   let sending = false;
 
+  /**
+   * Composes the single line both visible surfaces render, so the footer and the editor widget
+   * never disagree on wording or colour.
+   */
+  function statusLine(ctx: ExtensionContext): string {
+    const theme = ctx.ui.theme;
+
+    // Pause keeps the interval and delivery mode in effect, so the pause is stated instead of the
+    // line those settings would normally render.
+    if (paused) return theme.fg("accent", "AutoTalk") + theme.fg("dim", " paused");
+
+    return (
+      theme.fg("accent", "AutoTalk") +
+      theme.fg("dim", ` on ${settings.intervalSec}s ${settings.deliveryMode}`)
+    );
+  }
+
+  /**
+   * The one place both surfaces are updated from: the footer status line and the widget above the
+   * editor. The widget is display-only string content, so it takes no focus and intercepts no keys.
+   */
   function updateStatus(ctx = latestContext): void {
     if (!ctx?.hasUI) return;
 
+    // A session boundary or `/autotalk:off` clears both, so neither surface can survive it.
     if (!enabled) {
       ctx.ui.setStatus("autotalk", undefined);
+      ctx.ui.setWidget(WIDGET_KEY, undefined);
       return;
     }
 
-    // Pause keeps the interval and delivery mode in effect, so the footer states the pause
-    // instead of the line those settings would normally render.
-    if (paused) {
-      ctx.ui.setStatus(
-        "autotalk",
-        ctx.ui.theme.fg("accent", "AutoTalk") + ctx.ui.theme.fg("dim", " paused"),
-      );
-      return;
-    }
-
-    ctx.ui.setStatus(
-      "autotalk",
-      ctx.ui.theme.fg("accent", "AutoTalk") +
-        ctx.ui.theme.fg("dim", ` on ${settings.intervalSec}s ${settings.deliveryMode}`),
-    );
+    const line = statusLine(ctx);
+    ctx.ui.setStatus("autotalk", line);
+    ctx.ui.setWidget(WIDGET_KEY, [line], { placement: WIDGET_PLACEMENT });
   }
 
   function clearTimers(): void {
@@ -351,10 +367,11 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", (_event, ctx) => {
     enabled = false;
     paused = false;
     clearTimers();
+    updateStatus(ctx);
   });
 
   pi.registerCommand("autotalk:on", {

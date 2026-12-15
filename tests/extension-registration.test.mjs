@@ -8,6 +8,13 @@ const { default: registerAutoTalk } = await import("../extensions/index.ts");
 const { DELIVERY_FAILURE_FALLBACK, formatDeliveryFailure, formatEmptyPrompt, formatThoughtMemo } =
   await import("../lib/autotalk.ts");
 
+// Widget writes from every `ctx.ui` mock, recorded next to the status writes they accompany: `[key,
+// lines]` per `setWidget` call, with `undefined` lines for a clear.
+const widgetWrites = [];
+function recordWidget(key, content) {
+  widgetWrites.push([key, content]);
+}
+
 test("extension registers AutoTalk commands", () => {
   const commands = [];
   const events = [];
@@ -83,6 +90,7 @@ test("a due send reuses the editor snapshot from the change check", async () => 
           editorText = text;
         },
         setStatus() {},
+        setWidget() {},
         theme: { fg: (_color, text) => text },
       },
     };
@@ -149,6 +157,7 @@ for (const deliveryMode of ["followUp", "steer"]) {
           getEditorText: () => "memo",
           setEditorText() {},
           setStatus() {},
+          setWidget() {},
           theme: { fg: (_color, text) => text },
           select: async () => deliveryMode,
         },
@@ -223,6 +232,7 @@ test("a due tick preserves slash commands and still sends ordinary editor text",
           editorText = text;
         },
         setStatus() {},
+        setWidget() {},
         theme: { fg: (_color, text) => text },
       },
     };
@@ -294,6 +304,7 @@ test("a successful send preserves an editor draft replaced during delivery", asy
         editorText = text;
       },
       setStatus() {},
+      setWidget() {},
       theme: { fg: (_color, text) => text },
     },
   };
@@ -342,6 +353,7 @@ test("empty-editor follow-ups require a new memo in the current enable cycle", a
         editorText = text;
       },
       setStatus() {},
+      setWidget() {},
       theme: { fg: (_color, text) => text },
     },
   };
@@ -426,6 +438,7 @@ for (const kind of ["memo", "empty follow-up"]) {
           editorText = text;
         },
         setStatus() {},
+        setWidget() {},
         theme: { fg: (_color, text) => text },
         notify: (...args) => notifications.push(args),
       },
@@ -495,6 +508,7 @@ async function runFailedMemoSend(t, thrown) {
         editorText = text;
       },
       setStatus() {},
+      setWidget() {},
       theme: { fg: (_color, text) => text },
       notify: (...args) => notifications.push(args),
     },
@@ -632,6 +646,7 @@ test("settings commands persist and reflect updates without changing timer behav
         getEditorText: () => "",
         setEditorText() {},
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         input: async () => inputs.shift(),
         select: async () => choices.shift(),
@@ -716,6 +731,7 @@ test("the opt-in send confirmation asks once per tick and sends only on confirm"
         editorText = text;
       },
       setStatus: (_key, status) => statuses.push(status),
+      setWidget: recordWidget,
       theme: { fg: (_color, text) => text },
       confirm: async (title, message) => {
         confirmCalls.push([title, message]);
@@ -817,6 +833,7 @@ test("a failed /autotalk:confirm save keeps the active send path unchanged", asy
         editorText = text;
       },
       setStatus() {},
+      setWidget() {},
       theme: { fg: (_color, text) => text },
       confirm: async () => {
         confirmCalls++;
@@ -882,6 +899,7 @@ test("a failed settings save preserves the active timer, delivery mode, and foot
         editorText = text;
       },
       setStatus: (_key, status) => statuses.push(status),
+      setWidget: recordWidget,
       theme: { fg: (_color, text) => text },
       input: async () => "15",
       select: async () => "steer",
@@ -960,6 +978,7 @@ test("a non-decimal interval entry warns and keeps the saved and active interval
         getEditorText: () => "",
         setEditorText() {},
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         input: async (prompt, defaultValue) => {
           prompts.push([prompt, defaultValue]);
@@ -1050,6 +1069,7 @@ test("session start reports rejected persisted settings once and keeps today's d
         getEditorText: () => "",
         setEditorText() {},
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify: (...args) => notifications.push(args),
       },
@@ -1133,6 +1153,7 @@ for (const [name, seed] of [
           getEditorText: () => "",
           setEditorText() {},
           setStatus: (_key, status) => statuses.push(status),
+          setWidget: recordWidget,
           theme: { fg: (_color, text) => text },
           notify: (...args) => notifications.push(args),
         },
@@ -1187,6 +1208,7 @@ function createNonUiContext() {
         observed.editorWrites.push(text);
       },
       setStatus: (_key, status) => observed.statuses.push(status),
+      setWidget: recordWidget,
       theme: { fg: (_color, text) => text },
       notify: (...args) => observed.notifications.push(args),
       select: async () => {
@@ -1364,6 +1386,7 @@ test("/autotalk:off without UI stops the active timers and does not throw", asyn
         getEditorText: () => "memo",
         setEditorText() {},
         setStatus: (_key, status) => uiStatuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify: (...args) => uiNotifications.push(args),
       },
@@ -1463,6 +1486,7 @@ test("/autotalk:pause stops sends and keeps the interval, mode, editor buffer an
           editorText = text;
         },
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify: (...args) => notifications.push(args),
       },
@@ -1548,6 +1572,7 @@ test("/autotalk:resume restarts the timers from a fresh idle window", async () =
           editorText = text;
         },
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify() {},
       },
@@ -1639,6 +1664,7 @@ test("pause and resume report the existing state instead of erroring", async () 
         getEditorText: () => "",
         setEditorText() {},
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify: (...args) => notifications.push(args),
       },
@@ -1739,6 +1765,7 @@ test("/autotalk:on clears a pause, reports it, and leaves an already-on run alon
           editorText = text;
         },
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify: (...args) => notifications.push(args),
       },
@@ -1848,6 +1875,7 @@ test("pause does not survive /autotalk:off or a new session", async () => {
         getEditorText: () => "",
         setEditorText() {},
         setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
         theme: { fg: (_color, text) => text },
         notify() {},
       },
@@ -1936,6 +1964,7 @@ test("a memo below minWords is skipped and the empty continuation is not gated",
         editorText = text;
       },
       setStatus() {},
+      setWidget() {},
       theme: { fg: (_color, text) => text },
       notify() {},
     },
@@ -2002,6 +2031,7 @@ test("/autotalk:settings rejects an out-of-range minimum without saving it", asy
       getEditorText: () => "",
       setEditorText() {},
       setStatus() {},
+      setWidget() {},
       theme: { fg: (_color, text) => text },
       input: async (title, initial) => {
         prompts.push([title, initial]);
@@ -2083,6 +2113,7 @@ for (const [label, cancelAt, expectedPrompts] of [
           getEditorText: () => "",
           setEditorText: (...args) => editorWrites.push(args),
           setStatus: (_key, status) => statuses.push(status),
+          setWidget: recordWidget,
           theme: { fg: (_color, text) => text },
           input: async (prompt) =>
             prompt.includes("interval") ? answer("interval", "45") : answer("minWords", "7"),
@@ -2124,3 +2155,100 @@ for (const [label, cancelAt, expectedPrompts] of [
     }
   });
 }
+
+test("one editor widget mirrors the footer and is cleared at every off and session boundary", async () => {
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const commands = new Map();
+  const sessionStartHandlers = [];
+  const sessionShutdownHandlers = [];
+  const statuses = [];
+  let editorText = "memo typed while AutoTalk is on";
+
+  globalThis.setInterval = (callback, delay) => ({ callback, delay });
+  globalThis.clearInterval = () => {};
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  widgetWrites.length = 0;
+
+  try {
+    registerAutoTalk({
+      on(event, handler) {
+        if (event === "session_start") sessionStartHandlers.push(handler);
+        if (event === "session_shutdown") sessionShutdownHandlers.push(handler);
+      },
+      registerCommand(name, options) {
+        commands.set(name, options.handler);
+      },
+      sendUserMessage() {},
+    });
+
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => editorText,
+        setEditorText(text) {
+          editorText = text;
+        },
+        setStatus: (_key, status) => statuses.push(status),
+        setWidget: recordWidget,
+        theme: { fg: (_color, text) => text },
+        notify() {},
+      },
+    };
+
+    const lastWidget = () => widgetWrites.at(-1);
+    const onLine = "AutoTalk on 10s followUp";
+
+    // A session start is a fresh, off extension: nothing may survive from the previous session.
+    for (const handler of sessionStartHandlers) await handler({ reason: "startup" }, ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", undefined]);
+    assert.deepEqual(statuses, [undefined]);
+
+    await commands.get("autotalk:on")("", ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", [onLine]]);
+    // The two surfaces carry the identical line, so neither disagrees with the other.
+    assert.equal(statuses.at(-1), onLine);
+    assert.deepEqual(widgetWrites.at(-1)[1], [statuses.at(-1)]);
+
+    await commands.get("autotalk:pause")("", ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", ["AutoTalk paused"]]);
+    assert.equal(statuses.at(-1), "AutoTalk paused");
+    assert.deepEqual(widgetWrites.at(-1)[1], [statuses.at(-1)]);
+
+    await commands.get("autotalk:resume")("", ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", [onLine]]);
+    assert.equal(statuses.at(-1), onLine);
+
+    await commands.get("autotalk:off")("", ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", undefined]);
+    assert.equal(statuses.at(-1), undefined);
+
+    // A new session clears the widget of the session before it, and the session end clears too.
+    for (const handler of sessionStartHandlers) await handler({ reason: "new" }, ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", undefined]);
+    for (const handler of sessionShutdownHandlers) await handler({ reason: "quit" }, ctx);
+    assert.deepEqual(lastWidget(), ["autotalk", undefined]);
+
+    // Exactly one widget key across every write, and no editor text ever reaches the widget.
+    assert.deepEqual(new Set(widgetWrites.map(([key]) => key)), new Set(["autotalk"]));
+    for (const [, lines] of widgetWrites) {
+      if (lines === undefined) continue;
+      assert.ok(Array.isArray(lines));
+      assert.equal(lines.length, 1);
+      for (const line of lines) assert.ok(!line.includes("memo typed"));
+    }
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  }
+});
