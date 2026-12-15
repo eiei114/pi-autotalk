@@ -6,7 +6,12 @@ import test from "node:test";
 
 const { default: registerAutoTalk } = await import("../extensions/index.ts");
 const {
+  BUFFER_NO_UI_REASON,
+  BUFFER_READ_FAILED_FALLBACK,
+  BUFFER_TEXT_MAX_LENGTH,
+  BUFFER_TOOL_NAME,
   DELIVERY_FAILURE_FALLBACK,
+  formatBufferReadFailure,
   formatDeliveryFailure,
   formatEmptyPrompt,
   formatThoughtMemo,
@@ -20,6 +25,41 @@ function recordWidget(key, content) {
   widgetWrites.push([key, content]);
 }
 
+//
+// One registration of the buffer tool together with the commands and the sends of the same fake Pi,
+// so a test can prove a pull neither sends a message nor consumes a memo the timer path owns.
+function registerBufferTool() {
+  const tools = [];
+  const commands = new Map();
+  const sentMessages = [];
+  registerAutoTalk({
+    on() {},
+    registerTool(tool) {
+      tools.push(tool);
+    },
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage: (...args) => sentMessages.push(args),
+  });
+  const tool = tools.find(({ name }) => name === BUFFER_TOOL_NAME);
+  assert.ok(tool, `${BUFFER_TOOL_NAME} must be registered`);
+  return { tool, commands, sentMessages };
+}
+
+//
+// The execution context one tool call receives. `read` replaces the editor read itself, so a test
+// can hand the tool a buffer that throws instead of returning text.
+function bufferContext({ text = "", hasUI = true, read, onWrite = () => {} } = {}) {
+  return {
+    hasUI,
+    ui: {
+      getEditorText: read ?? (() => text),
+      setEditorText: onWrite,
+    },
+  };
+}
+
 test("extension registers AutoTalk commands", () => {
   const commands = [];
   const events = [];
@@ -27,6 +67,7 @@ test("extension registers AutoTalk commands", () => {
     on(event, handler) {
       events.push([event, handler]);
     },
+    registerTool() {},
     registerCommand(name, options) {
       commands.push([name, options]);
     },
@@ -53,6 +94,306 @@ test("extension registers AutoTalk commands", () => {
   );
 });
 
+test("extension registers the read-only buffer tool with a name, a bound and no slash command", () => {
+  const tools = [];
+  const commands = [];
+
+  registerAutoTalk({
+    on() {},
+    registerTool(tool) {
+      tools.push(tool);
+    },
+    registerCommand(name) {
+      commands.push(name);
+    },
+    sendUserMessage() {},
+  });
+
+  // Registered at load, exactly once: the pull is available whether or not AutoTalk is on, because
+  // the user asked for it deliberately.
+  assert.deepEqual(tools.map(({ name }) => name), [BUFFER_TOOL_NAME]);
+  assert.equal(BUFFER_TOOL_NAME, "autotalk_read_buffer");
+
+  const [tool] = tools;
+  assert.equal(typeof tool.execute, "function");
+  // The pull takes no arguments, so it is a tool and not a slash command with free-form input.
+  assert.equal(tool.parameters?.type, "object");
+  assert.deepEqual(Object.keys(tool.parameters.properties ?? {}), []);
+  assert.equal(commands.includes("autotalk:buffer"), false, "the buffer stays a tool, not a command");
+
+  // The description states the read-only promise, the deliberate pull, the bound and both
+  // outcomes: a model cannot read any of this from the code.
+  const description = tool.description;
+  assert.match(description, /Read the text currently in the Pi editor buffer/i);
+  assert.match(description, /never clears, edits or replaces the buffer/);
+  assert.match(description, /never writes the text to a file/);
+  assert.match(description, /except back to you in this result/);
+  assert.match(description, /whether or not AutoTalk is on/);
+  assert.match(description, new RegExp(`At most ${BUFFER_TEXT_MAX_LENGTH} characters`));
+  assert.match(description, /truncated: true/);
+  assert.match(description, /An empty editor returns an empty `text` with `available: true`/);
+  assert.match(description, /available: false/);
+  assert.match(description, /one-line `reason` instead of an error/);
+
+  // The tool opts into the system prompt's tool line and one guideline that names it, so the pull
+  // is discoverable without the user or the model guessing it exists.
+  assert.match(tool.promptSnippet, /editor buffer/);
+  assert.match(tool.promptSnippet, /never clears it/);
+  assert.equal(tool.promptGuidelines.length, 1);
+  assert.match(tool.promptGuidelines[0], /Use autotalk_read_buffer when/);
+});
+
+test("a buffer call returns the editor text with available true and the code-point length", async () => {
+  const { tool } = registerBufferTool();
+  const editorWrites = [];
+  const text = "typing a memo\nsecond line 😀";
+
+  const result = await tool.execute(
+    "call-text",
+    {},
+    undefined,
+    undefined,
+    bufferContext({ text, onWrite: (value) => editorWrites.push(value) }),
+  );
+
+  assert.deepEqual(result.details, {
+    text,
+    length: Array.from(text).length,
+    available: true,
+    truncated: false,
+  });
+  // The model-facing result carries the buffer itself, not a summary of it.
+  assert.equal(result.content[0].type, "text");
+  assert.equal(result.content[0].text, text);
+  // Nothing followed the read: no clear, no edit, no send.
+  assert.deepEqual(editorWrites, []);
+});
+
+test("an empty editor reads as an empty buffer that is still available", async () => {
+  const { tool } = registerBufferTool();
+
+  const result = await tool.execute(
+    "call-empty",
+    {},
+    undefined,
+    undefined,
+    bufferContext({ text: "" }),
+  );
+
+  assert.deepEqual(result.details, {
+    text: "",
+    length: 0,
+    available: true,
+    truncated: false,
+  });
+  assert.match(result.content[0].text, /editor buffer is empty/);
+  assert.match(result.content[0].text, /available: true/);
+});
+
+test("a session without a UI reads as unavailable with a reason and never throws", async () => {
+  const { tool } = registerBufferTool();
+
+  // A headless session has no editor at all: the read is not even attempted.
+  const result = await tool.execute(
+    "call-no-ui",
+    {},
+    undefined,
+    undefined,
+    bufferContext({ hasUI: false, read: () => assert.fail("no editor read without a UI") }),
+  );
+
+  assert.deepEqual(result.details, {
+    text: "",
+    length: 0,
+    available: false,
+    truncated: false,
+    reason: BUFFER_NO_UI_REASON,
+  });
+  assert.match(result.content[0].text, /available: false/);
+  assert.equal(result.content[0].text.includes(BUFFER_NO_UI_REASON), true);
+});
+
+test("a failing editor read reports why instead of failing the tool call", async () => {
+  const { tool } = registerBufferTool();
+  const failure = Object.assign(new Error("editor is detached"), { code: "E_NO_EDITOR" });
+
+  const withCause = await tool.execute(
+    "call-throws",
+    {},
+    undefined,
+    undefined,
+    bufferContext({
+      read: () => {
+        throw failure;
+      },
+    }),
+  );
+
+  assert.equal(withCause.details.available, false);
+  assert.equal(withCause.details.text, "");
+  assert.equal(withCause.details.length, 0);
+  assert.equal(withCause.details.reason, formatBufferReadFailure(failure));
+  assert.equal(
+    withCause.details.reason,
+    "The editor buffer could not be read: E_NO_EDITOR: editor is detached",
+  );
+
+  // A failure that reports no cause keeps the fixed one-line reason.
+  const noCause = await tool.execute(
+    "call-throws-opaque",
+    {},
+    undefined,
+    undefined,
+    bufferContext({
+      read: () => {
+        throw "boom";
+      },
+    }),
+  );
+  assert.equal(noCause.details.available, false);
+  assert.equal(noCause.details.reason, BUFFER_READ_FAILED_FALLBACK);
+
+  // A host that answers with something other than text has not read the buffer either.
+  const notText = await tool.execute(
+    "call-not-text",
+    {},
+    undefined,
+    undefined,
+    bufferContext({ read: () => undefined }),
+  );
+  assert.equal(notText.details.available, false);
+  assert.equal(notText.details.text, "");
+  assert.equal(notText.details.reason, BUFFER_READ_FAILED_FALLBACK);
+});
+
+test("a buffer longer than the bound is cut to 8000 code points and flagged as truncated", async () => {
+  const { tool } = registerBufferTool();
+  const editorWrites = [];
+  // The first 8,000 UTF-16 units are 7,999 letters and one emoji, so a unit-based cut would leave
+  // that emoji's high surrogate alone in front of the bound.
+  const head = "a".repeat(BUFFER_TEXT_MAX_LENGTH - 1);
+  const text = `${head}${"😀".repeat(5)} ${"b".repeat(4_000)}`;
+
+  const result = await tool.execute(
+    "call-long",
+    {},
+    undefined,
+    undefined,
+    bufferContext({ text, onWrite: (value) => editorWrites.push(value) }),
+  );
+
+  const details = result.details;
+  assert.equal(details.available, true);
+  assert.equal(details.truncated, true);
+  assert.equal(Array.from(details.text).length, BUFFER_TEXT_MAX_LENGTH);
+  assert.equal(details.length, BUFFER_TEXT_MAX_LENGTH);
+  // The whole emoji at the bound survives, and the text is an exact prefix of the buffer.
+  assert.equal(Array.from(details.text).at(-1), "😀");
+  assert.equal(text.startsWith(details.text), true);
+  // A lone surrogate does not survive a UTF-8 round trip; a whole emoji does.
+  assert.equal(Buffer.from(details.text, "utf8").toString("utf8"), details.text);
+  // The model-facing result states the bound, so a prefix is never mistaken for the whole buffer.
+  assert.match(result.content[0].text, new RegExp(`${BUFFER_TEXT_MAX_LENGTH} characters`));
+  assert.match(result.content[0].text, /truncated: true/);
+  assert.equal(result.content[0].text.endsWith("😀"), false, "the bound note follows the text");
+  assert.deepEqual(editorWrites, []);
+});
+
+test("a buffer call leaves the editor buffer byte-identical and sends nothing", async () => {
+  const { tool, sentMessages } = registerBufferTool();
+  let editorText = "a draft with\r\n next line 😀 and trailing  ";
+  const writes = [];
+
+  const before = Buffer.from(editorText, "utf8");
+  const result = await tool.execute(
+    "call-read-only",
+    {},
+    undefined,
+    undefined,
+    bufferContext({
+      read: () => editorText,
+      onWrite: (value) => {
+        writes.push(value);
+        editorText = value;
+      },
+    }),
+  );
+
+  assert.equal(result.details.text, "a draft with\r\n next line 😀 and trailing  ");
+  assert.deepEqual(writes, []);
+  assert.equal(Buffer.compare(Buffer.from(editorText, "utf8"), before), 0);
+  assert.equal(editorText, before.toString("utf8"));
+  assert.deepEqual(sentMessages, []);
+});
+
+test("a buffer pull does not touch the timer path, the guards or the next send", async () => {
+  const originalNow = Date.now;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  let now = 1_000;
+  const timers = [];
+  const clearedTimers = [];
+
+  Date.now = () => now;
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => clearedTimers.push(timer);
+
+  try {
+    const { tool, commands, sentMessages } = registerBufferTool();
+    const editorWrites = [];
+    const statuses = [];
+    const memo = "memo waiting for the next tick";
+    let editorText = memo;
+    const ctx = {
+      hasUI: true,
+      isIdle: () => true,
+      ui: {
+        getEditorText: () => editorText,
+        setEditorText(value) {
+          editorWrites.push(value);
+          editorText = value;
+        },
+        setStatus: (_key, status) => statuses.push(status),
+        setWidget() {},
+        theme: { fg: (_color, text) => text },
+      },
+    };
+
+    await commands.get("autotalk:on")("", ctx);
+    const tickTimer = timers.find((timer) => timer.delay === 10_000);
+    assert.ok(tickTimer);
+    const timerCount = timers.length;
+    const statusCount = statuses.length;
+
+    // A pull before a due tick reads the text and changes nothing the timer path owns: no timer is
+    // started or stopped, no footer line is rewritten, nothing is sent or cleared.
+    const result = await tool.execute("call-timer", {}, undefined, undefined, ctx);
+    assert.equal(result.details.text, memo);
+    assert.equal(result.details.available, true);
+    assert.equal(timers.length, timerCount, "the pull starts no timer");
+    assert.deepEqual(clearedTimers, [], "the pull stops no timer");
+    assert.equal(statuses.length, statusCount, "the pull rewrites no status line");
+    assert.deepEqual(editorWrites, [], "the pull never clears the buffer");
+    assert.deepEqual(sentMessages, [], "the pull never sends a message");
+
+    // The memo the pull just read is still due, and the unchanged send path still owns it.
+    now += 10_001;
+    tickTimer.callback();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sentMessages, [[formatThoughtMemo(memo)]]);
+    assert.deepEqual(editorWrites, [""], "the timer's own send still clears as before");
+    await commands.get("autotalk:off")("", ctx);
+  } finally {
+    Date.now = originalNow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+  }
+});
+
 test("a due send reuses the editor snapshot from the change check", async () => {
   const originalNow = Date.now;
   const originalSetInterval = globalThis.setInterval;
@@ -75,6 +416,7 @@ test("a due send reuses the editor snapshot from the change check", async () => 
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -147,6 +489,7 @@ for (const deliveryMode of ["followUp", "steer"]) {
     try {
       registerAutoTalk({
         on() {},
+        registerTool() {},
         registerCommand(name, options) {
           commands.set(name, options.handler);
         },
@@ -220,6 +563,7 @@ test("a due tick preserves slash commands and still sends ordinary editor text",
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -290,6 +634,7 @@ test("a successful send preserves an editor draft replaced during delivery", asy
 
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -341,6 +686,7 @@ test("empty-editor follow-ups require a new memo in the current enable cycle", a
 
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -419,6 +765,7 @@ for (const kind of ["memo", "empty follow-up"]) {
 
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -491,6 +838,7 @@ async function runFailedMemoSend(t, thrown) {
 
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -638,6 +986,7 @@ test("settings commands persist and reflect updates without changing timer behav
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -723,6 +1072,7 @@ test("/autotalk:settings offers the memo templates and the chosen one reaches th
 
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -841,6 +1191,7 @@ test("the opt-in send confirmation asks once per tick and sends only on confirm"
 
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -944,6 +1295,7 @@ test("a failed /autotalk:confirm save keeps the active send path unchanged", asy
   let editorText = "memo";
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -1010,6 +1362,7 @@ test("a failed settings save preserves the active timer, delivery mode, and foot
   let editorText = "memo";
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -1091,6 +1444,7 @@ test("a non-decimal interval entry warns and keeps the saved and active interval
       on(event, handler) {
         if (event === "session_start") sessionStartHandlers.push(handler);
       },
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1182,6 +1536,7 @@ test("session start reports rejected persisted settings once and keeps today's d
       on(event, handler) {
         if (event === "session_start") sessionStartHandlers.push(handler);
       },
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1276,6 +1631,7 @@ for (const [name, seed] of [
         on(event, handler) {
           if (event === "session_start") sessionStartHandlers.push(handler);
         },
+        registerTool() {},
         registerCommand(name, options) {
           commands.set(name, options.handler);
         },
@@ -1382,6 +1738,7 @@ test("/autotalk:on without UI warns, starts no timer, and leaves the footer unse
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1451,6 +1808,7 @@ for (const [command, label] of [
     try {
       registerAutoTalk({
         on() {},
+        registerTool() {},
         registerCommand(name, options) {
           commands.set(name, options.handler);
         },
@@ -1509,6 +1867,7 @@ test("/autotalk:off without UI stops the active timers and does not throw", asyn
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1604,6 +1963,7 @@ test("/autotalk:pause stops sends and keeps the interval, mode, editor buffer an
       on(event, handler) {
         if (event === "session_start") sessionStartHandlers.push(handler);
       },
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1693,6 +2053,7 @@ test("/autotalk:resume restarts the timers from a fresh idle window", async () =
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1787,6 +2148,7 @@ test("pause and resume report the existing state instead of erroring", async () 
   try {
     registerAutoTalk({
       on() {},
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1886,6 +2248,7 @@ test("/autotalk:on clears a pause, reports it, and leaves an already-on run alon
       on(event, handler) {
         if (event === "session_start") sessionStartHandlers.push(handler);
       },
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -1998,6 +2361,7 @@ test("pause does not survive /autotalk:off or a new session", async () => {
         if (event === "session_start") sessionStartHandlers.push(handler);
         if (event === "session_shutdown") sessionShutdownHandlers.push(handler);
       },
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },
@@ -2084,6 +2448,7 @@ test("a memo below minWords is skipped and the empty continuation is not gated",
     on(event, handler) {
       events[event] = handler;
     },
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -2154,6 +2519,7 @@ test("/autotalk:settings rejects an out-of-range minimum without saving it", asy
 
   registerAutoTalk({
     on() {},
+    registerTool() {},
     registerCommand(name, options) {
       commands.set(name, options.handler);
     },
@@ -2233,6 +2599,7 @@ for (const [label, cancelAt, expectedPrompts] of [
         on(event, handler) {
           if (event === "session_start") sessionStartHandlers.push(handler);
         },
+        registerTool() {},
         registerCommand(name, options) {
           commands.set(name, options.handler);
         },
@@ -2318,6 +2685,7 @@ test("one editor widget mirrors the footer and is cleared at every off and sessi
         if (event === "session_start") sessionStartHandlers.push(handler);
         if (event === "session_shutdown") sessionShutdownHandlers.push(handler);
       },
+      registerTool() {},
       registerCommand(name, options) {
         commands.set(name, options.handler);
       },

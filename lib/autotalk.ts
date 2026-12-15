@@ -432,3 +432,97 @@ export function formatEmptyPrompt(): string {
     "The editor is empty. From the conversation so far, ask one question to think about next.",
   );
 }
+
+/** Stable name of the tool the agent calls to pull the current editor buffer. */
+export const BUFFER_TOOL_NAME = "autotalk_read_buffer";
+
+/**
+ * Longest buffer text the read tool returns, counted in code points.
+ * The bound keeps one pull inside a single tool result: a longer buffer is cut and flagged, never
+ * sent whole.
+ */
+export const BUFFER_TEXT_MAX_LENGTH = 8_000;
+
+/** Longest one-line reason the read tool reports when the buffer is unavailable. */
+export const BUFFER_REASON_MAX_LENGTH = 200;
+
+/** The reason reported when the session has no interactive editor to read. */
+export const BUFFER_NO_UI_REASON =
+  "This session has no Pi interactive UI, so there is no editor buffer to read.";
+
+/** The reason reported when the editor read fails and the error carries no usable cause. */
+export const BUFFER_READ_FAILED_FALLBACK = "The editor buffer could not be read.";
+
+/** Fixed prefix of the cause-bearing unavailable reason, so the line stays recognisable. */
+export const BUFFER_READ_FAILED_PREFIX = "The editor buffer could not be read:";
+
+/**
+ * What one `autotalk_read_buffer` call returns.
+ * `available: false` with an empty `text` and a one-line `reason` is the outcome for a session
+ * without a UI, an editor that cannot be read or a read that threw; it is never a thrown error.
+ */
+export interface EditorBufferRead {
+  text: string;
+  /** Code-point length of `text`, not UTF-16 units. */
+  length: number;
+  available: boolean;
+  /** True only when the buffer was longer than `BUFFER_TEXT_MAX_LENGTH` and was cut. */
+  truncated: boolean;
+  /** One-line reason, present only when `available` is `false`. */
+  reason?: string;
+}
+
+/**
+ * Takes at most `maxLength` code points from `text` and reports whether anything was dropped.
+ * The cut walks code points with `for...of`, so an astral character such as an emoji is never split
+ * into a lone surrogate, and no marker is appended: the returned text stays an exact prefix of the
+ * buffer and `truncated` carries the signal.
+ */
+export function takeCodePoints(
+  text: string,
+  maxLength: number,
+): { text: string; truncated: boolean } {
+  const limit = Number.isFinite(maxLength) ? Math.max(0, Math.floor(maxLength)) : 0;
+  // A string never holds more code points than UTF-16 units, so this needs no walk at all.
+  if (text.length <= limit) return { text, truncated: false };
+
+  let counted = 0;
+  let end = 0;
+  for (const character of text) {
+    if (counted === limit) return { text: text.slice(0, end), truncated: true };
+    counted += 1;
+    end += character.length;
+  }
+
+  return { text, truncated: false };
+}
+
+/** Builds the successful read of an editor buffer at the documented bound. */
+export function buildEditorBufferRead(
+  text: string,
+  maxLength = BUFFER_TEXT_MAX_LENGTH,
+): EditorBufferRead {
+  const bounded = takeCodePoints(text, maxLength);
+  return {
+    text: bounded.text,
+    length: Array.from(bounded.text).length,
+    available: true,
+    truncated: bounded.truncated,
+  };
+}
+
+/** Builds the unavailable outcome: empty text and a one-line reason, never a thrown error. */
+export function unavailableEditorBufferRead(reason: string): EditorBufferRead {
+  return { text: "", length: 0, available: false, truncated: false, reason };
+}
+
+/**
+ * Builds the one-line reason for an editor read that threw.
+ * It reads the cause exactly like a failed send does, so a permanent problem and a transient one
+ * stay distinguishable, and it is cut inside `BUFFER_REASON_MAX_LENGTH` on a code-point boundary.
+ */
+export function formatBufferReadFailure(error: unknown): string {
+  const cause = readFailureCause(error);
+  if (cause === undefined) return BUFFER_READ_FAILED_FALLBACK;
+  return cutCodePoints(`${BUFFER_READ_FAILED_PREFIX} ${cause}`, BUFFER_REASON_MAX_LENGTH);
+}

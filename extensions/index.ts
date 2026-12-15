@@ -3,11 +3,18 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import {
+  BUFFER_NO_UI_REASON,
+  BUFFER_READ_FAILED_FALLBACK,
+  BUFFER_TEXT_MAX_LENGTH,
+  BUFFER_TOOL_NAME,
+  buildEditorBufferRead,
   countWords,
   DEFAULT_MEMO_TEMPLATE,
   DEFAULT_SETTINGS,
   DELIVERY_MODE_OPTIONS,
+  formatBufferReadFailure,
   formatDeliveryFailure,
   formatEmptyPrompt,
   formatMemoPreview,
@@ -23,8 +30,10 @@ import {
   normalizeMinWords,
   saveSettings,
   WATCH_EDITOR_MS,
+  unavailableEditorBufferRead,
   type AutoTalkSettings,
   type DeliveryMode,
+  type EditorBufferRead,
   type MemoTemplate,
 } from "../lib/autotalk.ts";
 
@@ -34,6 +43,27 @@ type Timer = ReturnType<typeof setInterval>;
 // the state itself lives in the line instead.
 const WIDGET_KEY = "autotalk";
 const WIDGET_PLACEMENT = "aboveEditor" as const;
+
+/**
+ * What the agent reads before it calls: the tool's scope, its limits and its failure outcome.
+ * A model cannot see the code, so the description carries the read-only promise, the deliberate
+ * pull the tool answers, the truncation bound and the empty/unavailable outcome.
+ */
+const BUFFER_TOOL_DESCRIPTION = [
+  `Read the text currently in the Pi editor buffer, so a user asking "what are you typing?" is`,
+  "answered from the buffer instead of pasting the note again. A call is a deliberate pull: the",
+  "tool works whether or not AutoTalk is on, and it never depends on a timer, a setting or a",
+  "slash command.",
+  "Read-only: it never clears, edits or replaces the buffer, never writes the text to a file, and",
+  "never sends it anywhere except back to you in this result. Nothing is sent, cleared or",
+  "written after the read.",
+  `At most ${BUFFER_TEXT_MAX_LENGTH} characters (code points) are returned, cut so that no`,
+  "character is split; `truncated: true` means the buffer was longer and the text above is its",
+  "prefix. An empty editor returns an empty `text` with `available: true`. A session without a UI,",
+  "or a buffer that cannot be read, returns `available: false` with an empty `text` and a one-line",
+  "`reason` instead of an error. The result also carries `length`, the code-point length of the",
+  "returned text.",
+].join(" ");
 
 export default function (pi: ExtensionAPI) {
   let settings: AutoTalkSettings = { ...DEFAULT_SETTINGS };
@@ -452,6 +482,63 @@ export default function (pi: ExtensionAPI) {
     description: "Toggle the confirmation before each AutoTalk memo send",
     handler: async (_args, ctx) => {
       await toggleConfirmBeforeSend(ctx);
+    },
+  });
+
+  /**
+   * Reads the buffer for the agent, deliberately outside the timer path: no snapshot is stored and
+   * the typing guard, the slash guard and the safe clear are untouched, so a pull never looks like
+   * an edit and never consumes a due memo.
+   */
+  function readBufferForTool(ctx: ExtensionContext): EditorBufferRead {
+    if (!ctx.hasUI) return unavailableEditorBufferRead(BUFFER_NO_UI_REASON);
+
+    try {
+      const current: unknown = ctx.ui.getEditorText();
+      // A host that answers with something other than text has not read the buffer at all.
+      return typeof current === "string"
+        ? buildEditorBufferRead(current)
+        : unavailableEditorBufferRead(BUFFER_READ_FAILED_FALLBACK);
+    } catch (error) {
+      // The read is attempted, never assumed: a UI without an editor reports why instead of
+      // failing the tool call.
+      return unavailableEditorBufferRead(formatBufferReadFailure(error));
+    }
+  }
+
+  /**
+   * Model-facing result: the buffer as text, or the one-line reason it is unavailable.
+   * A cut read says so inside the result, so a truncated prefix is never mistaken for the whole
+   * buffer; the exact metadata travels in the tool result details.
+   */
+  function formatBufferToolText(read: EditorBufferRead): string {
+    if (!read.available) {
+      return `available: false. ${read.reason ?? BUFFER_READ_FAILED_FALLBACK}`;
+    }
+    if (read.text === "") return "The editor buffer is empty. available: true, length: 0.";
+    return read.truncated
+      ? `${read.text}\n\n[AutoTalk] The buffer was longer than ${BUFFER_TEXT_MAX_LENGTH} characters; this is its first ${BUFFER_TEXT_MAX_LENGTH}. truncated: true, length: ${read.length}.`
+      : read.text;
+  }
+
+  pi.registerTool({
+    name: BUFFER_TOOL_NAME,
+    label: "Read AutoTalk editor buffer",
+    description: BUFFER_TOOL_DESCRIPTION,
+    // The pull is a convenience for a deliberate question, so it opts into the system prompt's
+    // tool line and one guideline that names it: without a snippet a custom tool is left out.
+    promptSnippet: "Read the text currently in the Pi editor buffer (read-only, never clears it)",
+    promptGuidelines: [
+      "Use autotalk_read_buffer when the user asks what they are typing, what their current draft says, or what you can read from the editor, instead of asking them to paste it again.",
+    ],
+    // The pull takes no arguments: the user's question is the whole request.
+    parameters: Type.Object({}),
+    async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
+      const read = readBufferForTool(ctx);
+      return {
+        content: [{ type: "text", text: formatBufferToolText(read) }],
+        details: read,
+      };
     },
   });
 }
