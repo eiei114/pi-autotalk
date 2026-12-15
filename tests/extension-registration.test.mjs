@@ -5,8 +5,13 @@ import { join } from "node:path";
 import test from "node:test";
 
 const { default: registerAutoTalk } = await import("../extensions/index.ts");
-const { DELIVERY_FAILURE_FALLBACK, formatDeliveryFailure, formatEmptyPrompt, formatThoughtMemo } =
-  await import("../lib/autotalk.ts");
+const {
+  DELIVERY_FAILURE_FALLBACK,
+  formatDeliveryFailure,
+  formatEmptyPrompt,
+  formatThoughtMemo,
+  MEMO_TEMPLATE_OPTIONS,
+} = await import("../lib/autotalk.ts");
 
 // Widget writes from every `ctx.ui` mock, recorded next to the status writes they accompany: `[key,
 // lines]` per `setWidget` call, with `undefined` lines for a clear.
@@ -617,7 +622,7 @@ test("settings commands persist and reflect updates without changing timer behav
   const clearedTimers = [];
   const commands = new Map();
   const statuses = [];
-  const choices = ["steer", "followUp"];
+  const choices = ["steer", "followUp", "summarise"];
   const inputs = ["15", "2"];
 
   Date.now = () => now;
@@ -650,6 +655,7 @@ test("settings commands persist and reflect updates without changing timer behav
         theme: { fg: (_color, text) => text },
         input: async () => inputs.shift(),
         select: async () => choices.shift(),
+        notify() {},
       },
     };
 
@@ -676,6 +682,7 @@ test("settings commands persist and reflect updates without changing timer behav
       deliveryMode: "followUp",
       confirmBeforeSend: false,
       minWords: 2,
+      memoTemplate: "summarise",
     });
     await commands.get("autotalk:off")("", ctx);
   } finally {
@@ -688,6 +695,124 @@ test("settings commands persist and reflect updates without changing timer behav
     else process.env.USERPROFILE = originalUserProfile;
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("/autotalk:settings offers the memo templates and the chosen one reaches the sent memo", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000 });
+  const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
+  const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
+  const settingsPath = join(home, ".pi", "agent", "extensions", "autotalk", "settings.json");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  t.after(async () => {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const commands = new Map();
+  const sentMessages = [];
+  const notifications = [];
+  const selects = [];
+  const statuses = [];
+  let editorText = "memo";
+  let answers = [];
+
+  registerAutoTalk({
+    on() {},
+    registerCommand(name, options) {
+      commands.set(name, options.handler);
+    },
+    sendUserMessage: (...args) => sentMessages.push(args),
+  });
+
+  const ctx = {
+    hasUI: true,
+    isIdle: () => true,
+    ui: {
+      getEditorText: () => editorText,
+      setEditorText(text) {
+        editorText = text;
+      },
+      setStatus: (_key, status) => statuses.push(status),
+      setWidget: recordWidget,
+      theme: { fg: (_color, text) => text },
+      // The interval and minimum-word prompts keep their current values.
+      input: async (title, initial) => (title.includes("interval") ? "10" : "1"),
+      select: async (title, options) => {
+        selects.push([title, options]);
+        return answers.shift();
+      },
+      notify: (...args) => notifications.push(args),
+    },
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const dueSend = async () => {
+    t.mock.timers.tick(250);
+    t.mock.timers.tick(10_000);
+    await settle();
+  };
+
+  await commands.get("autotalk:on")("", ctx);
+
+  // The prompt lists the closed template enum and the confirmation names the chosen value.
+  answers = ["followUp", "japanese"];
+  await commands.get("autotalk:settings")("", ctx);
+  assert.deepEqual(selects, [
+    ["AutoTalk delivery mode:", ["followUp", "steer"]],
+    ["AutoTalk memo template:", [...MEMO_TEMPLATE_OPTIONS]],
+  ]);
+  assert.deepEqual(notifications, [
+    ["AutoTalk settings saved: interval 10s, followUp, minimum 1 words, japanese memo template.", "info"],
+  ]);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
+    intervalSec: 10,
+    deliveryMode: "followUp",
+    confirmBeforeSend: false,
+    minWords: 1,
+    memoTemplate: "japanese",
+  });
+
+  // The template that was chosen is the one the next due memo carries.
+  editorText = "memo";
+  await dueSend();
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0][0], formatThoughtMemo("memo", "japanese"));
+  assert.equal(editorText, "");
+
+  // Cancelling the template prompt saves nothing and keeps the previous template active.
+  editorText = "another memo";
+  const savedSettings = await readFile(settingsPath, "utf8");
+  answers = ["steer", undefined];
+  await commands.get("autotalk:settings")("", ctx);
+  assert.equal(notifications.length, 1, "a cancelled prompt confirms nothing");
+  assert.equal(await readFile(settingsPath, "utf8"), savedSettings);
+  assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+  await commands.get("autotalk:off")("", ctx);
+  await commands.get("autotalk:on")("", ctx);
+  assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
+  await dueSend();
+  assert.equal(sentMessages.at(-1)[0], formatThoughtMemo("another memo", "japanese"));
+
+  // A second choice of a different template is reported and used in place of the previous one.
+  editorText = "third memo";
+  answers = ["followUp", "summarise"];
+  await commands.get("autotalk:settings")("", ctx);
+  assert.equal(
+    notifications.at(-1)[0],
+    "AutoTalk settings saved: interval 10s, followUp, minimum 1 words, summarise memo template.",
+  );
+  assert.equal(
+    JSON.parse(await readFile(settingsPath, "utf8")).memoTemplate,
+    "summarise",
+  );
+  await dueSend();
+  assert.equal(sentMessages.at(-1)[0], formatThoughtMemo("third memo", "summarise"));
+
+  await commands.get("autotalk:off")("", ctx);
 });
 
 test("the opt-in send confirmation asks once per tick and sends only on confirm", async (t) => {
@@ -758,6 +883,7 @@ test("the opt-in send confirmation asks once per tick and sends only on confirm"
     intervalSec: 10,
     deliveryMode: "followUp",
     confirmBeforeSend: true,
+    memoTemplate: "expand",
     minWords: 1,
   });
   assert.equal(statuses.at(-1), "AutoTalk on 10s followUp");
@@ -902,7 +1028,7 @@ test("a failed settings save preserves the active timer, delivery mode, and foot
       setWidget: recordWidget,
       theme: { fg: (_color, text) => text },
       input: async () => "15",
-      select: async () => "steer",
+      select: async (title) => (title.includes("memo template") ? "summarise" : "steer"),
       notify: (...args) => notifications.push(args),
     },
   };
@@ -1032,8 +1158,8 @@ test("session start reports rejected persisted settings once and keeps today's d
   const home = await mkdtemp(join(tmpdir(), "pi-autotalk-home-"));
   const settingsDir = join(home, ".pi", "agent", "extensions", "autotalk");
   const settingsPath = join(settingsDir, "settings.json");
-  // Both values are outside the documented contract and must be reported, not rewritten.
-  const seededSettings = `{\n  "intervalSec": 3,\n  "deliveryMode": "interrupt"\n}\n`;
+  // Every value here is outside the documented contract and must be reported, not rewritten.
+  const seededSettings = `{\n  "intervalSec": 3,\n  "deliveryMode": "interrupt",\n  "memoTemplate": 42\n}\n`;
   const timers = [];
   const commands = new Map();
   const sessionStartHandlers = [];
@@ -1084,6 +1210,16 @@ test("session start reports rejected persisted settings once and keeps today's d
     assert.match(
       body,
       /deliveryMode: expected "followUp" or "steer", got "interrupt"; using "followUp"/,
+    );
+    // A non-string template is rejected once, naming the field, the value and the fallback.
+    assert.match(
+      body,
+      /memoTemplate: expected "expand", "summarise", "japanese", got 42; using "expand"/,
+    );
+    assert.equal(
+      body.split("\n").filter((line) => line.includes("memoTemplate")).length,
+      1,
+      "one warning line per rejected field",
     );
 
     // The session still starts with AutoTalk disabled and the documented defaults in effect.
@@ -2059,6 +2195,7 @@ for (const [label, cancelAt, expectedPrompts] of [
   ["interval", "interval", ["interval"]],
   ["delivery-mode", "mode", ["interval", "mode"]],
   ["minimum-words", "minWords", ["interval", "mode", "minWords"]],
+  ["memo-template", "memoTemplate", ["interval", "mode", "minWords", "memoTemplate"]],
 ]) {
   test(`cancelling the ${label} prompt of /autotalk:settings saves nothing and keeps timers and footer`, async () => {
     const originalNow = Date.now;
@@ -2117,7 +2254,8 @@ for (const [label, cancelAt, expectedPrompts] of [
           theme: { fg: (_color, text) => text },
           input: async (prompt) =>
             prompt.includes("interval") ? answer("interval", "45") : answer("minWords", "7"),
-          select: async () => answer("mode", "followUp"),
+          select: async (title) =>
+            title.includes("memo template") ? answer("memoTemplate", "japanese") : answer("mode", "followUp"),
           notify: (...args) => notifications.push(args),
         },
       };

@@ -47,7 +47,7 @@ It is deliberately conservative. Slash commands are protected, enabled state is 
 | `/autotalk:resume` | Resume sending after a pause, starting from a fresh 2s idle window. |
 | `/autotalk:mode` | Select busy-agent delivery mode: `followUp` or `steer`. |
 | `/autotalk:confirm` | Toggle the confirmation that asks before each memo send (off by default). |
-| `/autotalk:settings` | Configure interval seconds, delivery mode and minimum words. |
+| `/autotalk:settings` | Configure interval seconds, delivery mode, minimum words and memo template. |
 
 ## Behavior details
 
@@ -82,8 +82,9 @@ the fragment and no empty-editor continuation is armed. The text is reconsidered
 interval, so a single stray character simply waits until you have written more. The empty-editor
 continuation prompt carries no memo text and is not gated by `minWords`.
 
-`/autotalk:settings` asks for the minimum words together with the interval and the delivery mode,
-and accepts only plain decimal digits in the range, exactly like the interval prompt.
+`/autotalk:settings` asks for the minimum words together with the interval, the delivery mode and
+the memo template, and accepts only plain decimal digits in the range, exactly like the interval
+prompt.
 
 ### Safe clearing
 
@@ -179,10 +180,26 @@ Unless explicitly requested, do not edit files, run commands, or send external m
 {editor text}
 ```
 
+The three instruction lines are the `expand` **memo template**, and it is the default. A
+`memoTemplate` setting picks one of three closed options:
+
+| `memoTemplate` | Instruction lines |
+|---|---|
+| `expand` (default) | `Expand the ideas, organize the key points, and ask one follow-up question.` |
+| `summarise` | `Summarise the ideas into the key points, and ask one follow-up question.` |
+| `japanese` | The same header and safety lines in Japanese, plus `アイデアを広げ、要点を整理して、フォローアップの質問を1つしてください。` |
+
+The `[AutoTalk]` tag line, the blank line, the `--- Thought memo ---` marker and the editor text
+below it are byte-identical for all three templates: only the instruction sentences change, so
+the tag and the memo marker stay stable in a transcript. `/autotalk:settings` asks for the
+template together with the interval, the delivery mode and the minimum words, and reports the
+saved value. A hand-edited `settings.json` naming anything else keeps `expand` and reports one
+warning line naming the field, the value that was read and the fallback in use.
+
 ## Settings persistence
 
-AutoTalk persists the interval, the delivery mode, the send-confirmation toggle and the minimum
-word count globally at:
+AutoTalk persists the interval, the delivery mode, the send-confirmation toggle, the minimum
+word count and the memo template globally at:
 
 ```text
 ~/.pi/agent/extensions/autotalk/settings.json
@@ -195,12 +212,14 @@ Example:
   "intervalSec": 10,
   "deliveryMode": "followUp",
   "confirmBeforeSend": false,
-  "minWords": 1
+  "minWords": 1,
+  "memoTemplate": "expand"
 }
 ```
 
-A file written by an older version (no `minWords`, and before that no `confirmBeforeSend`) still
-loads: each missing key takes its documented default instead of being reported as invalid.
+A file written by an older version (no `memoTemplate`, before that no `minWords`, and before that
+no `confirmBeforeSend`) still loads: each missing key takes its documented default instead of
+being reported as invalid.
 
 The enabled/disabled state is **never persisted**. Every Pi session starts with AutoTalk off, and
 the pause is never persisted either: `/autotalk:pause` does not write this file, and every session
@@ -352,6 +371,8 @@ Safety choices in the MVP:
 - skips a memo shorter than the configured `minWords` (default `1`);
 - does not clear the editor if new text appeared during send;
 - frames messages as thought memos, not direct execution requests;
+- accepts no free-form prompt text: `memoTemplate` is a closed three-value choice, so a memo can
+  never become an arbitrary instruction to the agent;
 - asks the agent not to edit files, run commands, or send external requests unless explicitly requested.
 
 Pi packages can execute code with your local permissions. Review extensions before installing third-party packages.
