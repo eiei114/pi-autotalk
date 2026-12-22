@@ -2,7 +2,7 @@
 
 ## Current Status: MVP ✅
 
-pi-autotalk 0.7.0 (`package.json`) is a working MVP that has been locally dogfooded.
+pi-autotalk 0.7.1 (`package.json`) is a working MVP that has been locally dogfooded.
 Core functionality is solid; it is not a production service, and the package ships as an
 opt-in Pi extension that stays off until `/autotalk:on`. The npm registry serves
 0.4.4 (`npm view pi-autotalk version`), so `main` is ahead of the published package: a
