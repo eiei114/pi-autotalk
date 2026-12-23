@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.2 - 2026-12-22
+
+### Changed
+
+- Dependabot: chore(deps-dev): bump the pi-sdk group across 1 directory with 4 updates (#87).
+  `@earendil-works/pi-agent-core`, `pi-ai`, `pi-coding-agent` and `pi-tui` move from `1.7.0`
+  to `1.10.0` together, and `docs/verification/pi-sdk-smoke.json` is regenerated against
+  those pins by `npm run smoke:pi -- --update-curated-report`, so the committed evidence
+  records the four `1.10.0` versions it was actually produced with instead of stale `1.7.0`
+  values. The curated smoke still records every required case as passing on the new SDK
+  (extension load, happy path, error path, reload cleanup and the host shell), so `1.10.0`
+  is behaviourally compatible with this extension's Pi surface; no extension code changed.
+
 ## [0.7.1] - 2026-12-22
 
 ### Changed
